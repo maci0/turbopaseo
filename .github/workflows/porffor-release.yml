@@ -81,7 +81,7 @@ jobs:
           (
             mv work/paseo work/paseo-build-source
             trap 'mv work/paseo-build-source work/paseo' EXIT
-            PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate"
+            PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate" --builtins
           )
           make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
             PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"

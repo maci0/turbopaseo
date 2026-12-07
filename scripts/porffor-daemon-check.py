@@ -11,7 +11,7 @@ import time
 from urllib.request import Request, urlopen
 
 
-def check(binary, terminal_restart, web_ui):
+def check(binary, terminal_restart, web_ui, builtins):
     with tempfile.TemporaryDirectory(prefix="paseo-porffor-daemon-") as folder:
         home = Path(folder)
         env = {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
@@ -57,6 +57,11 @@ def check(binary, terminal_restart, web_ui):
             if not any(entry.get("provider") == "codex" for entry in providers):
                 raise RuntimeError("Provider RPC omitted Codex")
             print("Agent and provider listing checks passed")
+            if builtins:
+                daemon_log = (home / "daemon.log").read_text()
+                if "Failed to start built-in plugin" in daemon_log or "[paseo] Plugin ready" not in daemon_log:
+                    raise RuntimeError("The daemon did not load its bundled built-in plugins")
+                print("Bundled built-in plugins started")
             if web_ui:
                 base_url = f"http://{before['listen']}"
                 with urlopen(base_url, timeout=10) as response:
@@ -117,5 +122,6 @@ if __name__ == "__main__":
                         help="create a terminal and verify its shell output survives restart")
     parser.add_argument("--web-ui", action="store_true",
                         help="check HTML and compressed assets from the packaged web UI")
+    parser.add_argument("--builtins", action="store_true", help="verify bundled plugins started")
     args = parser.parse_args()
-    raise SystemExit(check(args.paseo.resolve(), args.terminal_restart, args.web_ui))
+    raise SystemExit(check(args.paseo.resolve(), args.terminal_restart, args.web_ui, args.builtins))
