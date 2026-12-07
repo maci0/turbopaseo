@@ -175,3 +175,21 @@ and a bounded delay histogram. The native probe
 `make porffor-event-loop-delay-check` captured a deliberate stall and
 verified that disabling and resetting the monitor work. Full daemon
 readiness still needs verification with the rebuilt runtime.
+
+A diagnostic relink with the metrics initialization bypassed loaded all
+13 bundled plugins and served CLI status, agent listing, and provider
+listing. A later metrics callback surfaced a missing `process.uptime()`.
+The port now exposes elapsed time using the monotonic clock. The timed
+native smoke check verifies both uptime and the stall histogram.
+
+The installed lifecycle check also showed that POSIX `SIGTERM` killed
+the supervisor directly because Porffor did not dispatch process signal
+events. The runtime patch queues libuv signal events for JavaScript
+dispatch. A focused native probe confirmed SIGTERM delivery, removal of
+a once listener, and natural exit when only a signal listener remains.
+
+The pinned workspace's Node `npm test` run hit its 15-minute limit in
+the server unit suite. Before that limit it reported missing Expo
+dependencies, SDK boundary failures, and additional client, protocol,
+and server failures. The focused serial protocol run passed all 879
+tests. The full native suite and clean shutdown are still open.
