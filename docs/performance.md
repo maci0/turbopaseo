@@ -88,6 +88,30 @@ medians of three runs. Both served the same 2,860,112-byte Brotli asset.
 | Daemon process-tree RSS | 669 MB | 679 MB |
 | Serve Brotli 100 times, CPU | 4.17 s | 3.93 s |
 
+### Installed Porffor archive versus stock Node
+
+GitHub Actions verified the installed archive, then ran both builds on one
+Linux x64 runner with the same 2,860,112-byte Brotli asset. CLI and startup
+values are medians of five runs. Both daemons loaded their bundled plugins.
+
+| Workload | Stock Node | Merged Porffor |
+| --- | ---: | ---: |
+| CLI version CPU | 36 ms | 19 ms |
+| CLI help CPU | 37 ms | 19 ms |
+| List agents CPU | 83 ms | 27 ms |
+| List workspaces CPU | 83 ms | 26 ms |
+| List terminals CPU | 82 ms | 27 ms |
+| Daemon status CPU, stopped | 0.66 s | 1.83 s |
+| Daemon status CPU, running | 0.69 s | 1.83 s |
+| Daemon startup CPU | 4.07 s | 5.16 s |
+| Idle daemon CPU over 10 s | 40 ms | 80 ms |
+| Idle daemon process-tree RSS | 745 MB | 432 MB |
+| HTML CPU per 100 requests | 30 ms | 200 ms |
+| Brotli asset CPU per 100 requests | 2880 ms | 640 ms |
+| Brotli asset median wall per request | 3.83 ms | 5.41 ms |
+
+[Verification and benchmark artifacts](https://github.com/maci0/turbopaseo/actions/runs/47859872088)
+
 ## Historical Scriptc measurements
 
 Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).
