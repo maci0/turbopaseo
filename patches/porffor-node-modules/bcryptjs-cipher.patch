@@ -1,0 +1,42 @@
+--- a/node_modules/bcryptjs/index.js
++++ b/node_modules/bcryptjs/index.js
+@@ -735,7 +735,39 @@
+  * @returns {Array.<number>}
+  * @inner
+  */
++const nativeCipher = typeof process !== "undefined" && process.versions?.v8 === "0.0.0";
++
++// The subkeys are Int32Arrays allocated by _crypt. Unsigned C operations
++// preserve the 32-bit wrapping of the JavaScript Feistel rounds below.
++function encipherNative(words, offset, subkeys, substitution) {
++  let leftWord = words[offset] | 0;
++  let rightWord = words[offset + 1] | 0;
++  Porffor.c`{
++    const u32 *boxes = (const u32 *)porf_node_u8(substitution);
++    const u32 *keys = (const u32 *)porf_node_u8(subkeys);
++    u32 l = (u32)(i32)leftWord;
++    u32 r = (u32)(i32)rightWord;
++    l ^= keys[0];
++    for (unsigned i = 1; i < 17; i += 2) {
++      u32 n = boxes[l >> 24] + boxes[256 + ((l >> 16) & 255)];
++      n ^= boxes[512 + ((l >> 8) & 255)];
++      n += boxes[768 + (l & 255)];
++      r ^= n ^ keys[i];
++      n = boxes[r >> 24] + boxes[256 + ((r >> 16) & 255)];
++      n ^= boxes[512 + ((r >> 8) & 255)];
++      n += boxes[768 + (r & 255)];
++      l ^= n ^ keys[i + 1];
++    }
++    leftWord = (i32)(r ^ keys[17]);
++    rightWord = (i32)l;
++  }`;
++  words[offset] = leftWord;
++  words[offset + 1] = rightWord;
++  return words;
++}
++
+ function _encipher(lr, off, P, S) {
++  if (nativeCipher) return encipherNative(lr, off, P, S);
+   // This is our bottleneck: 1714/1905 ticks / 90% - see profile.txt
+   var n,
+     l = lr[off],

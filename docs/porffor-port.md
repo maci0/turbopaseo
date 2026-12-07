@@ -232,3 +232,15 @@ A standalone `-O2` build hashed and verified an interoperable cost-12
 password in roughly eight seconds per operation. Optimizing only the
 bcrypt C unit in the complete worker did not bring the upstream
 password-protected status test within its original deadline.
+
+The bcrypt hot loop now runs its original Feistel rounds as native
+32-bit operations. Salt generation, work factor, password handling, and
+hash verification remain with bcryptjs. `make porffor-bcrypt-check`
+passed cost-12 Node interoperability vectors for ASCII, Unicode, and
+embedded NUL, plus asynchronous verification of a generated hash.
+
+The selective daemon relink successfully authenticated the password
+and processed hello just after the CLI's 1.5-second handshake deadline.
+The Porffor status command now allows five seconds for a password
+handshake and keeps the 1.5-second status RPC deadline. The full native
+CLI rebuild and authenticated upstream case are still pending.

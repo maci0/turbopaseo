@@ -153,7 +153,7 @@ paseo-check: source-patches patches
 
 FORCE:
 
-.PHONY: porffor-deps porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker porffor-worker-c
+.PHONY: porffor-deps porffor-patches porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker porffor-worker-c
 
 # tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
@@ -169,12 +169,14 @@ porffor-deps:
 	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
 	  --workspace=@getpaseo/server
 
-porffor-build:
-	@set -e; for patch in "$(PATCH_DIR)"/porffor-paseo/*.patch; do \
+porffor-patches:
+	@set -e; for patch in "$(PATCH_DIR)"/porffor-paseo/*.patch "$(PATCH_DIR)"/porffor-node-modules/*.patch; do \
 	  if ! git -C "$(PASEO)" apply --reverse --check "$$patch" 2>/dev/null; then \
 	    git -C "$(PASEO)" apply "$$patch"; \
 	  fi; \
 	done
+
+porffor-build: porffor-patches
 	$(MAKE) paseo-build
 
 porffor-cli: porffor-build
@@ -220,6 +222,12 @@ porffor-regexp-check:
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/regexp-smoke.mjs" -o "$(BUILD_DIR)/porffor/regexp-smoke"
 	"$(BUILD_DIR)/porffor/regexp-smoke"
+
+.PHONY: porffor-bcrypt-check
+porffor-bcrypt-check: porffor-patches
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "--alias:bcryptjs=$(PASEO)/node_modules/bcryptjs/index.js" "$(ROOT)/native/porffor/bcrypt-smoke.mjs" -o "$(BUILD_DIR)/porffor/bcrypt-smoke"
+	"$(BUILD_DIR)/porffor/bcrypt-smoke"
 
 .PHONY: porffor-event-loop-delay-check
 porffor-event-loop-delay-check:
