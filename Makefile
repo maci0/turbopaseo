@@ -124,7 +124,7 @@ $(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
 
 porffor-deps: work
 	cd "$(PASEO)" && $(NPM) ci --include-workspace-root --ignore-scripts --no-audit --no-fund \
-	  --workspace=@getpaseo/builtin-plugins --workspace=@getpaseo/cli --workspace=@getpaseo/client \
+	  --workspace=@getpaseo/app --workspace=@getpaseo/builtin-plugins --workspace=@getpaseo/cli --workspace=@getpaseo/client \
 	  --workspace=@getpaseo/highlight --workspace=@getpaseo/plugin \
 	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
 	  --workspace=@getpaseo/server
@@ -311,25 +311,13 @@ porffor-dist: porffor-cli porffor-supervisor porffor-worker tp
 
 PASEO_VERSION = $(shell $(NODE) -p 'require(process.argv[1]).version' "$(PASEO)/packages/server/package.json")
 PORFFOR_PACKAGE_NAME = paseo-$(PASEO_VERSION)-porffor-$(HOST_NAME)
-# The published server package contains the browser app built at the pinned release.
-PORFFOR_WEB_UI_DIR ?= $(BUILD_DIR)/porffor/web-ui
-PASEO_WEB_UI_RELEASE := 0.20.0
-PASEO_WEB_UI_ARCHIVE_SHA256 := 699f7b4d58e5ee8ec97dccdc71fa324815144918eca1fdb28ad29ff8fbdc83cd
+PORFFOR_WEB_UI_DIR ?= $(PASEO)/packages/server/dist/server/web-ui
 
 .PHONY: porffor-web-ui
-porffor-web-ui: $(PORFFOR_WEB_UI_DIR)/index.html
-
-$(BUILD_DIR)/porffor/web-ui/index.html:
-	@test "$(PASEO_VERSION)" = "$(PASEO_WEB_UI_RELEASE)"
-	@mkdir -p "$(BUILD_DIR)/porffor"
-	@set -eu; stage=$$(mktemp -d "$(BUILD_DIR)/porffor/.web-ui.XXXXXX"); \
-	  trap 'rm -rf "$$stage"' EXIT; \
-	  $(NPM) pack --silent --pack-destination "$$stage" "@getpaseo/server@$(PASEO_WEB_UI_RELEASE)"; \
-	  archive="$$stage/getpaseo-server-$(PASEO_WEB_UI_RELEASE).tgz"; \
-	  printf '%s  %s\n' "$(PASEO_WEB_UI_ARCHIVE_SHA256)" "$$archive" | sha256sum --check; \
-	  tar -xzf "$$archive" -C "$$stage" --strip-components=3 package/dist/server/web-ui; \
-	  test -f "$$stage/web-ui/index.html"; \
-	  mv "$$stage/web-ui" "$(BUILD_DIR)/porffor/"
+porffor-web-ui: source-patches
+	cd "$(PASEO)" && $(NPM) run postinstall
+	cd "$(PASEO)" && $(NPM) run build:daemon-web-ui
+	test -f "$(PORFFOR_WEB_UI_DIR)/index.html"
 
 porffor-package: porffor-web-ui
 	@mkdir -p "$(DIST_DIR)"

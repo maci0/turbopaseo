@@ -45,6 +45,29 @@ Pass each executable and the same unpacked web UI directory. The harness checks
 HTTP status and Brotli bytes and reports CLI CPU and wall time, daemon startup
 and shutdown, daemon CPU and RSS, and HTTP service times.
 
+## Paseo Bun performance port
+
+Source pin `545ba17be463d6617300a1d464e9273476ccc3b5` from Paseo Bun revision 26.
+The shared changes cover conversation and workspace catalogs, Git discovery and
+selected patches, timeline and Chat Find reads, and browser workspace layout and
+navigation. The archive builds the browser UI from patched source. Bun AOT,
+Tauri packaging, and distribution version changes stay in the Bun project.
+[Paseo Bun workloads](https://github.com/maci0/paseo-bun/tree/235861f3e17502f7d082c5515403e21992aa6e75/benchmarks)
+
+Merged-source probes on Node v24.22.3. These isolate the algorithms before the
+native archive comparison.
+
+| Workload | Legacy path | Optimized path |
+| --- | ---: | ---: |
+| Rank the first page of one million conversations, CPU | 2,066 ms | 568 ms |
+| Rank one million conversations with a cursor, CPU | 940 ms | 571 ms |
+| Wrap backward across one million Chat Find hits, requests | 4,999 | 245 |
+
+The Chat Find fixture had no request latency. Its optimized path took 621 ms
+wall time versus 576 ms. Streaming 100,000 worktrees used 176,000 KiB peak RSS
+and 525 ms CPU, versus 190,000 KiB and 360 ms CPU when buffered. A selected
+patch among 10,000 Git paths opened in 111 ms wall time.
+
 ## Historical Scriptc measurements
 
 Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).

@@ -15,6 +15,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      compare_performance:
+        description: Compare the installed archive with npm Paseo
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,6 +99,34 @@ jobs:
             dist/paseo-*-porffor-linux-x64.tar.gz.sha256
             dist/tp-linux-x64
             dist/tp-linux-x64.sha256
+          if-no-files-found: error
+
+      - name: Compare with Node Paseo
+        if: inputs.compare_performance
+        run: |
+          candidate=$(readlink -f "$RUNNER_TEMP/installed/bin/paseo")
+          web="$(dirname "$candidate")/web-ui"
+          version=$(node -p 'require("./work/paseo/packages/cli/package.json").version')
+          baseline="$RUNNER_TEMP/paseo-node"
+          npm install --prefix "$baseline" --no-audit --no-fund "@getpaseo/cli@$version"
+          mkdir -p benchmark-results
+          python3 scripts/porffor-bench.py "$baseline/node_modules/.bin/paseo" "$web" \
+            --requests 100 | tee benchmark-results/node.json
+          python3 scripts/porffor-bench.py "$candidate" "$web" \
+            --requests 100 | tee benchmark-results/porffor.json
+          {
+            printf '## Paseo %s performance\n\n' "$version"
+            for variant in node porffor; do
+              printf '### %s\n\n```json\n' "$variant"
+              cat "benchmark-results/$variant.json"
+              printf '```\n\n'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.compare_performance
+        with:
+          name: paseo-performance
+          path: benchmark-results
           if-no-files-found: error
 
   publish:
