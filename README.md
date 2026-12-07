@@ -74,7 +74,9 @@ building the CLI or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe1
 with the patches in `patches/porffor/` applied in its checkout. The
 member-expression patch avoids repeated walks on deeply nested expressions.
 The fetch patch allows Paseo to supply the proxy agent for each request and
-redirect.
+redirect. After applying the compiler patches, regenerate the builtins
+from the Porffor checkout with
+`node --experimental-import-text compiler/precompile.js`.
 
 `make` defaults to the Porffor CLI. `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor

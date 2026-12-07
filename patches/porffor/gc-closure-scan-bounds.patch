@@ -1,0 +1,18 @@
+diff --git a/compiler/render.js b/compiler/render.js
+index 49001e9..420205d 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -3320,9 +3320,12 @@ static int porf_gc_should_rescan_marked_body(i32 body, i32 type) {
+ static void porf_gc_scan_body(i32 body, i32 type) {
+   switch (type) {
+     case ${TYPES.__porffor_closureenv}: {
++      const u32 block_size = porf_gc_block_size(body);
++      if (block_size < 8u) return;
++      const u32 count = *(u32*)(MEM + body + 4);
++      if (count > (block_size - 8u) / 16u) return;
+       const u32 parent = *(u32*)(MEM + body);
+       if (parent != 0) porf_gc_mark_js((f64)parent, ${TYPES.__porffor_closureenv});
+-      const u32 count = *(u32*)(MEM + body + 4);
+       for (u32 i = 0; i < count; i++) {
+         const u32 slot = body + 8u + i * 16u;
+         const u8 tag = *(u8*)(MEM + slot + 8);

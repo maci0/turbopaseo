@@ -128,3 +128,13 @@ archive tests. This port uses separate executables for the same dispatch
 boundaries. Its next distribution checks cover assets outside the source
 checkout, detached terminal continuity, and the absence of Node or Bun on
 the runtime path.
+
+The next worker surfaced two Porffor runtime faults during initialization.
+A native crash trace found the collector reading a closure environment
+past the allocation bounds. A separate trace found `RegExp.source`
+reading and escaping UTF-16 patterns as bytes before LinkifyIt recombined
+them. The port now carries a closure scanner bounds guard and a Unicode
+regex source fix. The standalone native LinkifyIt reproducer and a
+Unicode regex round trip passed with regenerated builtins. The full worker
+with both changes and the native terminal launcher still needs a complete
+startup run.

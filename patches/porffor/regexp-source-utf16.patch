@@ -1,0 +1,90 @@
+diff --git a/compiler/builtins/regexp.ts b/compiler/builtins/regexp.ts
+index 4538d73..4d89433 100644
+--- a/compiler/builtins/regexp.ts
++++ b/compiler/builtins/regexp.ts
+@@ -3910,6 +3910,14 @@ export const __Porffor_regex_interpretFrom = (regexp: RegExp, input: any, mode:
+   return result;
+ };
+ 
++export const __Porffor_regex_sourceAppend = (out: any, wide: boolean, char: i32): void => {
++  const len: i32 = Porffor.IR.loadI32(out, 0);
++  const ptr: i32 = Porffor.IR.ptr(out);
++  if (wide) Porffor.IR.storeU16(ptr + len * 2, 4, char);
++  else Porffor.IR.storeU8(ptr + len, 4, char);
++  Porffor.IR.storeI32(ptr, 0, len + 1);
++};
++
+ export const __RegExp_prototype_source$get = function (this: any) {
+   if (Porffor.type(this) != Porffor.TYPES.regexp) {
+     if (Porffor.object.isObject(this)) if (this === __Porffor_object_getHiddenPrototype(Porffor.TYPES.regexp)) return '(?:)';
+@@ -3919,12 +3927,13 @@ export const __RegExp_prototype_source$get = function (this: any) {
+   const srcType: i32 = Porffor.IR.loadU8(this, 22);
+   if (src == 0 || (src as bytestring).length == 0) return '(?:)';
+   const pattern: any = Porffor.as(src, srcType);
++  const wide: boolean = srcType == Porffor.TYPES.string;
+ 
+   // escape bare '/' and line terminators so /source/flags round-trips (EscapeRegExpPattern)
+   let needsEscape: boolean = false;
+   const len: i32 = (pattern as bytestring).length;
+   for (let i: i32 = 0; i < len; i++) {
+-    const c: i32 = (pattern as bytestring).charCodeAt(i);
++    const c: i32 = wide ? Porffor.IR.loadU16(src + i * 2, 4) : Porffor.IR.loadU8(src + i, 4);
+     if (Porffor.fastOr(c == 47, c == 10, c == 13, c == 0x2028, c == 0x2029)) {
+       needsEscape = true;
+       break;
+@@ -3933,38 +3942,44 @@ export const __RegExp_prototype_source$get = function (this: any) {
+   }
+   if (!needsEscape) return pattern;
+ 
+-  const out: bytestring = Porffor.malloc(len * 6 + 8);
++  const out: any = Porffor.as(Porffor.malloc(len * (wide ? 12 : 6) + 8), srcType);
+   Porffor.IR.storeI32(out, 0, 0);
+   let inClass: boolean = false;
+   for (let i: i32 = 0; i < len; i++) {
+-    const c: i32 = (pattern as bytestring).charCodeAt(i);
++    const c: i32 = wide ? Porffor.IR.loadU16(src + i * 2, 4) : Porffor.IR.loadU8(src + i, 4);
+     if (c == 92) {
+-      Porffor.bytestring.appendChar(out, c);
++      __Porffor_regex_sourceAppend(out, wide, c);
+       i += 1;
+-      if (i < len) Porffor.bytestring.appendChar(out, (pattern as bytestring).charCodeAt(i));
++      if (i < len) __Porffor_regex_sourceAppend(out, wide, wide ? Porffor.IR.loadU16(src + i * 2, 4) : Porffor.IR.loadU8(src + i, 4));
+       continue;
+     }
+     if (c == 91) inClass = true;
+       else if (c == 93) inClass = false;
+     if (c == 47 && !inClass) {
+-      Porffor.bytestring.append2Char(out, 92, 47);
++      __Porffor_regex_sourceAppend(out, wide, 92);
++      __Porffor_regex_sourceAppend(out, wide, 47);
+       continue;
+     }
+     if (c == 10) {
+-      Porffor.bytestring.append2Char(out, 92, 110);
++      __Porffor_regex_sourceAppend(out, wide, 92);
++      __Porffor_regex_sourceAppend(out, wide, 110);
+       continue;
+     }
+     if (c == 13) {
+-      Porffor.bytestring.append2Char(out, 92, 114);
++      __Porffor_regex_sourceAppend(out, wide, 92);
++      __Porffor_regex_sourceAppend(out, wide, 114);
+       continue;
+     }
+     if (c == 0x2028 || c == 0x2029) {
+-      Porffor.bytestring.append2Char(out, 92, 117);
+-      Porffor.bytestring.append2Char(out, 50, 48);
+-      Porffor.bytestring.append2Char(out, 50, c == 0x2028 ? 56 : 57);
++      __Porffor_regex_sourceAppend(out, wide, 92);
++      __Porffor_regex_sourceAppend(out, wide, 117);
++      __Porffor_regex_sourceAppend(out, wide, 50);
++      __Porffor_regex_sourceAppend(out, wide, 48);
++      __Porffor_regex_sourceAppend(out, wide, 50);
++      __Porffor_regex_sourceAppend(out, wide, c == 0x2028 ? 56 : 57);
+       continue;
+     }
+-    Porffor.bytestring.appendChar(out, c);
++    __Porffor_regex_sourceAppend(out, wide, c);
+   }
+   return out;
+ };
