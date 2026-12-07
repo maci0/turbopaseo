@@ -74,23 +74,37 @@ jobs:
           make dist
       - name: Verify the installed archive
         run: |
-          cd dist
-          version=$(node -p 'require("../work/paseo/packages/server/package.json").version')
-          archive="paseo-$version-porffor-linux-x64.tar.gz"
-          sha256sum --check "$archive.sha256" tp-linux-x64.sha256
-          prefix="$RUNNER_TEMP/installed"
-          PATH=/usr/bin:/bin TP_PREFIX="$prefix" ./tp-linux-x64 install "$archive"
-          test "$(PATH=/usr/bin:/bin "$prefix/bin/paseo" --version)" = "$version"
-          cd ..
-          candidate=$(readlink -f "$prefix/bin/paseo")
-          (
-            mv work/paseo work/paseo-build-source
-            trap 'mv work/paseo-build-source work/paseo' EXIT
-            PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate" --builtins
-          )
-          make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
-            PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"
-          make porffor-speech-check PORFFOR_TEST_SPEECH_WORKER="$(dirname "$candidate")/paseo-speech-worker"
+          verification_log="$RUNNER_TEMP/archive-verification.log"
+          verify_archive() {
+            cd dist
+            version=$(node -p 'require("../work/paseo/packages/server/package.json").version')
+            archive="paseo-$version-porffor-linux-x64.tar.gz"
+            sha256sum --check "$archive.sha256" tp-linux-x64.sha256
+            prefix="$RUNNER_TEMP/installed"
+            PATH=/usr/bin:/bin TP_PREFIX="$prefix" ./tp-linux-x64 install "$archive"
+            test "$(PATH=/usr/bin:/bin "$prefix/bin/paseo" --version)" = "$version"
+            cd ..
+            candidate=$(readlink -f "$prefix/bin/paseo")
+            (
+              mv work/paseo work/paseo-build-source
+              trap 'mv work/paseo-build-source work/paseo' EXIT
+              PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate" --builtins
+            )
+            make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
+              PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"
+            make porffor-speech-check PORFFOR_TEST_SPEECH_WORKER="$(dirname "$candidate")/paseo-speech-worker"
+          }
+          set +e
+          (set -e; verify_archive) 2>&1 | tee "$verification_log"
+          result=${PIPESTATUS[0]}
+          if (( result != 0 )); then
+            detail=$(tail -c 4500 "$verification_log")
+            detail=${detail//%/%25}
+            detail=${detail//$'\r'/%0D}
+            detail=${detail//$'\n'/%0A}
+            printf '::error title=Installed archive verification::%s\n' "$detail"
+            exit "$result"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: porffor-linux-x64
