@@ -1,0 +1,29 @@
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 310af72..ae56c4c 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -6156,6 +6156,7 @@ const objectHack = node => {
+   }
+ 
+   if (node.type === 'MemberExpression') {
++    let objectOut;
+     return (() => {
+       if (node.computed || node.optional || node.property.type === 'PrivateIdentifier') return;
+ 
+@@ -6174,7 +6175,6 @@ const objectHack = node => {
+       if (objectName && ['undefined', 'null', 'NaN', 'Infinity'].includes(objectName)) return;
+       if (node.object.type === 'Identifier' && objectHackShadowed.has(objectName)) return;
+ 
+-      let objectOut;
+       if (!objectName) {
+         objectOut = objectHack(node.object);
+         objectName = objectOut?.name?.slice?.(2);
+@@ -6201,7 +6201,7 @@ const objectHack = node => {
+       };
+     })() ?? {
+       ...node,
+-      object: objectHack(node.object),
++      object: objectOut ?? objectHack(node.object),
+       property: node.computed ? objectHack(node.property) : node.property
+     };
+   }
