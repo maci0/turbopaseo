@@ -548,7 +548,7 @@ index b192ab8..dab0b7c 100644
 +import { assertPluginCompatibility } from "@getpaseo/protocol/plugin-requirements";
 +import type { PluginServerContribution } from "@getpaseo/plugin/server";
 +
-+const nativeRegistry = "../../../../../../plugins/native-registry.ts";
++const nativeRegistry = "../../../../../plugins/native-registry.ts";
  import { validateWorktreePath } from "../../utils/worktree-path.js";
  import type { PluginHookPayload } from "@getpaseo/plugin/server";
  import type { PluginLifecycleBeforeName, PluginWireBeforeRequests } from "./lifecycle/index.js";
