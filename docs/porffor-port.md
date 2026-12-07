@@ -39,7 +39,7 @@ any case differs.
 | CLI startup and discovery | Native binary passed Paseo's foundation test and matched the recorded version, help, daemon help and unknown-command cases. |
 | Local config and daemon absence | Native binary matched the recorded daemon status and config set, get and unset cases, including config writes. |
 | Installer | Native `tp` passed an isolated local archive install, status, launch and removal check. |
-| Daemon lifecycle | The default-built native CLI launched the native supervisor, which accepted readiness from a sibling worker fixture. The real worker generated C. Startup, restart and stop still need coverage against the real native worker. |
+| Daemon lifecycle | The default-built native CLI launched the native supervisor, which accepted readiness from a sibling worker fixture. The real worker linked and started as a child process, then exited before readiness while loading Undici. Startup, restart and stop still need to pass against the real worker. |
 | Terminals, providers, plugins, relay and other Paseo surfaces | Native parity is still open. |
 
 Extend the recordings as native components become usable. Record the CLI
@@ -84,3 +84,13 @@ The split validators passed all 879 protocol tests with
 `npm test --workspace=@getpaseo/protocol -- --maxWorkers=1 --testTimeout=15000`
 under Node. The serial retry accommodated cold imports while the native
 compiler was active.
+
+The split worker subsequently linked on Linux x64 in 17 minutes 14 seconds.
+The build used `-O0 --compress-data`, with C compiler parallelism adjusted
+between one and four processes. A smoke test copied the native CLI,
+supervisor, and worker into a fresh directory and launched `paseo daemon
+run` from an isolated home. The CLI saved the listen setting, launched the
+supervisor, and the supervisor spawned the real worker. The worker exited
+with status 1 before readiness because its computed `require("undici")`
+targets an unlinked package. The complete suite remains blocked on daemon
+startup.
