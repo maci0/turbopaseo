@@ -202,3 +202,18 @@ in the shell, restarted the daemon worker, and captured the marker from
 the same terminal afterward. The diagnostic worker still bypasses the
 event-loop delay monitor, so the clean build with both metrics APIs
 remains the release gate.
+
+The extended installed check also passed with Node, Bun, and scriptc
+absent from `PATH`. The upstream CLI lifecycle harness now takes
+`PASEO_TEST_CLI` as an absolute path to the native CLI. For example,
+from `work/paseo/packages/cli` run:
+
+```sh
+PASEO_TEST_CLI=/path/to/paseo ../../node_modules/.bin/vitest run --maxWorkers=1 \
+  src/commands/daemon/lifecycle.e2e.test.ts \
+  -t 'removed flags|empty explicit selectors|local status uses the credential'
+```
+
+The first run passed the removed-flags and empty-selector cases. The
+authenticated local status case reached its 60-second test timeout
+while the native worker build was running.
