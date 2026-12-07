@@ -1,0 +1,18 @@
+diff --git a/runtime/node/internal/fs/binding.js b/runtime/node/internal/fs/binding.js
+index da5fb78..f91c488 100644
+--- a/runtime/node/internal/fs/binding.js
++++ b/runtime/node/internal/fs/binding.js
+@@ -228,8 +228,11 @@ static void porf_fs_run(void *arg) {
+     case PORF_FS_MKDIR: r = mkdir(o->path, (mode_t)o->mode); break;
+     case PORF_FS_MKDIRP: err = porf_fs_mkdirp(o); break;
+     case PORF_FS_MKDTEMP:
+-      if (mkdtemp(o->path)) memcpy(o->data = malloc(o->data_len = strlen(o->path)), o->path, o->data_len);
+-        else r = -1;
++      if (mkdtemp(o->path)) {
++        o->data_len = strlen(o->path);
++        o->data = o->path;
++        o->path = NULL;
++      } else r = -1;
+       break;
+     case PORF_FS_READDIR: err = porf_fs_readdir(o); break;
+     case PORF_FS_FSYNC: r = fsync(o->fd); break;
