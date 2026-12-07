@@ -81,11 +81,11 @@ needs a working daemon worker to serve requests. `make porffor-worker-c`
 generates C for that worker. The C generation check completed on Linux x64
 with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
 
-The native CLI's foundation test currently fails on `paseo --version`
-because the compiled CLI attempts to load Ajv through a computed
-`require()`. The supervisor launches a sibling `paseo-worker` over IPC. That handoff
-passed against a worker fixture. The full Paseo suite has yet to pass with the native binaries. The status
-below describes the earlier scriptc builds.
+The native CLI passed Paseo's foundation test and matched eight recorded Node
+CLI cases. The supervisor launches a sibling `paseo-worker` over IPC and
+passed a readiness check with a worker fixture. See the
+[porting methodology and test status](docs/porffor-port.md). The status below
+describes the earlier scriptc builds.
 
 ## Status
 

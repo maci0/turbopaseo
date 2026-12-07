@@ -1,0 +1,56 @@
+# Porting Paseo to Porffor
+
+This port follows Rust Anything's whole-application workflow. Record the
+original application's observable behavior, replay each case against the
+candidate, and use differences to choose the next compatibility fix. Rust
+Anything calls these steps `app record`, `app replay` and `app lift`. Here
+the candidate is a Porffor AOT build of the pinned Paseo TypeScript tree.
+[Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
+
+## Record and replay
+
+Use the same Paseo commit and dependency lockfile for the Node baseline and
+the Porffor build. See the [build instructions](../README.md#porffor-port) for
+the pinned compiler and compatibility patches. Record using the built Node
+CLI. Replay using the Porffor binary itself.
+
+```sh
+make porffor-deps
+make porffor-cli
+(cd work/paseo && npm run build --workspace=@getpaseo/cli)
+recording=$(mktemp)
+python3 scripts/porffor-replay.py record "$recording" work/paseo/packages/cli/bin/paseo
+python3 scripts/porffor-replay.py replay "$recording" builds/porffor/paseo
+rm "$recording"
+```
+
+Each run starts with an empty temporary home. The replay compares exit status,
+stdout and stderr bytes, and the presence and contents of `config.json` after
+each case. It normalizes the temporary home path and leaves other output intact.
+Record again only when the pinned baseline changes, and review differences in
+the baseline before accepting them. Replay returns a failing exit status when
+any case differs.
+
+## Evidence and completion
+
+| Behavior | Evidence |
+| --- | --- |
+| CLI startup and discovery | Native binary passed Paseo's foundation test and matched the recorded version, help, daemon help and unknown-command cases. |
+| Local config and daemon absence | Native binary matched the recorded daemon status and config set, get and unset cases, including config writes. |
+| Installer | Native `tp` passed an isolated local archive install, status, launch and removal check. |
+| Daemon lifecycle | Native supervisor accepted readiness from an IPC fixture. The real worker generated C. End-to-end daemon startup, restart and stop need coverage against the real native worker. |
+| Terminals, providers, plugins, relay and other Paseo surfaces | Native parity is still open. |
+
+Extend the recordings as native components become usable. Record the CLI
+results, protocol responses and persisted state from isolated daemon sessions.
+Use local fixtures for external side effects and capture what they receive.
+Keep cases for both successful operations and intentional errors, and link
+each covered behavior to its recorded case or upstream test.
+
+The completion gate is a clean replay, the full pinned Paseo suite, and
+end-to-end tests that exercise the shipped native CLI and daemon. Run the
+original suite with `npm test` in `work/paseo` for the baseline. Exercise the
+same CLI and daemon scenarios with the Porffor artifacts and verify that the
+test processes use those artifacts. The native gate also requires zero
+runtime fallbacks to Node or scriptc and zero stubs. The eight current replay
+cases are the initial corpus. The full suite has yet to pass with Porffor.

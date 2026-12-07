@@ -250,7 +250,7 @@ daemon-prep: paseo-build
 
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
-.PHONY: porffor-deps porffor-cli porffor-cli-c porffor-supervisor porffor-worker-c
+.PHONY: porffor-deps porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker-c
 
 # tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
@@ -266,24 +266,29 @@ porffor-deps:
 	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
 	  --workspace=@getpaseo/server
 
-porffor-cli: paseo-build
+porffor-build:
+	@set -e; for patch in "$(PATCH_DIR)"/porffor-paseo/*.patch; do \
+	  if ! git -C "$(PASEO)" apply --reverse --check "$$patch" 2>/dev/null; then \
+	    git -C "$(PASEO)" apply "$$patch"; \
+	  fi; \
+	done
+	$(MAKE) paseo-build
+
+porffor-cli: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo"
 
-porffor-supervisor: paseo-build
-	@if ! git -C "$(PASEO)" apply --reverse --check "$(PATCH_DIR)/porffor-paseo/supervisor-worker.patch" 2>/dev/null; then \
-	  git -C "$(PASEO)" apply "$(PATCH_DIR)/porffor-paseo/supervisor-worker.patch"; \
-	fi
+porffor-supervisor: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/server/scripts/supervisor-entrypoint.ts -o "$(BUILD_DIR)/porffor/paseo-daemon"
 
 # Exercise the real CLI entry point through Porffor's module resolver and
 # code generator. The Paseo workspace dependencies must already be installed.
-porffor-cli-c: paseo-build
+porffor-cli-c: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo-cli.c"
 
-porffor-worker-c: paseo-build
+porffor-worker-c: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
 
