@@ -7,6 +7,21 @@ Anything calls these steps `app record`, `app replay` and `app lift`. Here
 the candidate is a Porffor AOT build of the pinned Paseo TypeScript tree.
 [Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
 
+## Paseo v0.20.0 rebase
+
+Both submodules pin upstream release commit `9859141ab5edeee07ab516303b527d9da64e7d6a`.
+The source patch carries the Porffor changes directly against that release.
+This keeps the new upstream provider, authentication, and daemon APIs
+without carrying forward the scriptc fork's compatibility edits. The
+native registry covers all 20 upstream built-ins.
+
+The patch applies to a pristine release checkout. The server and CLI
+typechecks passed, and 40 focused protocol, authentication, and terminal
+runtime tests passed. The native CLI and supervisor linked, and the CLI
+matched all eight recorded Node cases. Porffor generated C for the
+complete daemon worker. A full native daemon lifecycle run and full
+suite verification for this release remain open.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and
@@ -32,7 +47,7 @@ Record again only when the pinned baseline changes, and review differences in
 the baseline before accepting them. Replay returns a failing exit status when
 any case differs.
 
-## Evidence and completion
+## v0.15.4 evidence and completion
 
 | Behavior | Evidence |
 | --- | --- |

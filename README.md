@@ -2,10 +2,10 @@
 
 ![turbopaseo](docs/logo.png)
 
-A native [Paseo](https://github.com/getpaseo/paseo) v0.15.4 port using Porffor.
+A native [Paseo](https://github.com/getpaseo/paseo) v0.20.0 port using Porffor.
 
-`paseo/` pins upstream Paseo. `work/paseo/` contains the fork that Porffor
-builds with the changes in `patches/porffor-paseo/`. Compiler fixes live in
+`paseo/` pins upstream Paseo. `work/paseo/` pins the same upstream release and receives the changes in
+`patches/porffor-paseo/` during the build. Compiler fixes live in
 `patches/porffor/`. Native programs land in `builds/`, and candidate
 archives land in `dist/`. The port is still undergoing daemon and suite
 verification.
@@ -28,7 +28,7 @@ paseo --version
 tp status        # installed release and link target
 tp update        # install the latest release if it is not the installed one
 tp self-update   # replace tp with the latest release's tp-<host>
-tp install dist/paseo-0.15.4-porffor-linux-x64.tar.gz   # a local build
+tp install dist/paseo-0.20.0-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
@@ -41,7 +41,8 @@ tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 the compiler command and `PORFFOR_OPT` to select the optimization level
 (default `-O0`).
 
-Run `git submodule update --init work/paseo` and `make porffor-deps` before
+Run `git submodule sync`, `git submodule update --init work/paseo`, and
+`make porffor-deps` before
 building the CLI or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
 with the patches in `patches/porffor/` applied in its checkout. The
 member-expression patch avoids repeated walks on deeply nested expressions.

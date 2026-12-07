@@ -1,14 +1,10 @@
 # Native Paseo builds.
 .DEFAULT_GOAL := porffor-cli
 #
-# Two submodules: paseo/ is upstream Paseo, pristine at its release tag;
-# work/paseo is the working tree (branch turbopaseo of the fork), that tag plus
-# our source edits, where node_modules patches apply, npm installs and Porffor
-# compiles. patches/paseo/source.patch holds the same edits as a diff.
-# Outputs land in builds/ and dist/. Paseo's own patches stay in paseo/patches.
+# Both submodules pin the same upstream release. The work tree receives the
+# Porffor source and dependency patches. Outputs land in builds/ and dist/.
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-SRC := $(ROOT)/paseo
 WORK_DIR := $(ROOT)/work
 PASEO := $(WORK_DIR)/paseo
 PATCH_DIR := $(ROOT)/patches
@@ -51,7 +47,7 @@ ifndef HOST_TARGET
   $(error unsupported host $(UNAME_S)/$(UNAME_M); set HOST_TARGET and HOST_NAME)
 endif
 
-.PHONY: help host daemon tp dist FORCE work source-patches source-patch patches paseo-build paseo-deps paseo-check clean distclean
+.PHONY: help host daemon tp dist FORCE work source-patches patches paseo-build paseo-deps paseo-check clean distclean
 
 host: porffor-cli
 
@@ -73,9 +69,8 @@ help:
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             Porffor archive and checksum in $(DIST_DIR)"
 	@echo "make work             export the paseo submodule into $(PASEO)"
-	@echo "make source-patches   apply $(PATCH_DIR)/paseo onto $(PASEO)"
-	@echo "make patches          apply $(PATCH_DIR) onto $(PASEO)/node_modules"
-	@echo "make source-patch     regenerate $(PATCH_DIR)/paseo/source.patch from $(PASEO)"
+	@echo "make source-patches   apply the Porffor source patch to $(PASEO)"
+	@echo "make patches          apply the Porffor dependency patches"
 	@echo "make paseo-deps       npm install the work tree and build its packages"
 	@echo "make paseo-build      rebuild the workspace packages and server dist/ (native builds run it)"
 	@echo "make paseo-check      Paseo's own typecheck and build on the patched tree, then the JS CLI under node"
@@ -83,56 +78,19 @@ help:
 	@echo "make distclean        also delete the work tree's node_modules and build output"
 	@echo
 
-# The working tree is the work/paseo submodule. Its branch starts at the commit
-# paseo/ is pinned to, so `git -C $(PASEO) diff $$(git -C $(SRC) rev-parse HEAD)`
-# shows every source edit, committed or not.
 work: $(PASEO)/package.json
 
 $(PASEO)/package.json:
-	@test -z "$$(git -C $(SRC) status --porcelain)" || { echo '$(SRC) has local changes; make them in $(PASEO)' >&2; exit 1; }
 	git -C $(ROOT) submodule update --init work/paseo
 
-# $(call apply_patches,<dir>) applies each <dir>/*.patch onto $(PASEO) with -p1.
-# A patch whose reverse applies cleanly is already in the tree and is skipped.
-# Any other failure stops make. The check uses --force: --batch assumes a
-# reversed-looking patch is reversed, so it passes on an unpatched tree too.
-define apply_patches
-@set -e; \
-for patch in $(1)/*.patch; do \
-  test -e "$$patch" || continue; \
-  if (cd $(PASEO) && patch --force --reverse --dry-run --silent -p1 -i "$$patch" >/dev/null 2>&1); then \
-    echo "already applied $$patch"; \
-  else \
-    echo "patch $$patch"; \
-    (cd $(PASEO) && patch --batch --forward --silent -p1 -i "$$patch"); \
-  fi; \
-done
-endef
-
-# Our edits to Paseo source, applied before npm install because they change
-# package.json dependencies.
 source-patches: work
-	$(call apply_patches,$(PATCH_DIR)/paseo)
+	$(call apply_porffor_patches,$(PATCH_DIR)/porffor-paseo)
 
-# Regenerates the source patch: the work tree against the commit paseo/ is
-# pinned to. New files are marked intent-to-add so the diff includes them. The
-# native entry directories make writes are ignored by the branch's .gitignore.
-source-patch:
-	cd $(PASEO) && git add -N -- .
-	cd $(PASEO) && git diff $$(git -C $(SRC) rev-parse HEAD) -- . ':!package-lock.json' > $(PATCH_DIR)/paseo/source.patch
-	@echo "wrote $(PATCH_DIR)/paseo/source.patch"
-
-# Our node_modules patches. paseo/patches is applied by paseo's own postinstall
-# script, which paseo-deps runs by name because the install skips lifecycle scripts.
 patches:
-	@test -d $(PASEO)/node_modules || { echo 'run make paseo-deps first' >&2; exit 1; }
-	$(call apply_patches,$(PATCH_DIR))
+	$(call apply_porffor_patches,$(PATCH_DIR)/porffor-node-modules)
 
-paseo-deps: source-patches
-	cd $(PASEO) && $(NPM) install --ignore-scripts --no-audit --no-fund
-	cd $(PASEO) && $(NPM) run postinstall
-	$(MAKE) patches
-	$(MAKE) paseo-build
+paseo-deps: porffor-deps
+	$(MAKE) porffor-build
 
 # Build the workspace packages and the daemon runtime assets from patched source.
 paseo-build:
@@ -142,6 +100,7 @@ paseo-build:
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/highlight
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/plugin
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/server
+	cd "$(PASEO)" && $(NPM) run postinstall
 
 # The patched tree must still build and run as normal Paseo under Node.
 paseo-check: source-patches patches
@@ -162,19 +121,22 @@ $(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
 	mkdir -p "$(BUILD_DIR)"
 	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
 
-porffor-deps:
-	cd "$(PASEO)" && $(NPM) ci --ignore-scripts --no-audit --no-fund \
-	  --workspace=@getpaseo/cli --workspace=@getpaseo/client \
+porffor-deps: work
+	cd "$(PASEO)" && $(NPM) ci --include-workspace-root --ignore-scripts --no-audit --no-fund \
+	  --workspace=@getpaseo/builtin-plugins --workspace=@getpaseo/cli --workspace=@getpaseo/client \
 	  --workspace=@getpaseo/highlight --workspace=@getpaseo/plugin \
 	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
 	  --workspace=@getpaseo/server
 
-porffor-patches:
-	@set -e; for patch in "$(PATCH_DIR)"/porffor-paseo/*.patch "$(PATCH_DIR)"/porffor-node-modules/*.patch; do \
+define apply_porffor_patches
+	@set -e; for patch in "$(1)"/*.patch; do \
 	  if ! git -C "$(PASEO)" apply --reverse --check "$$patch" 2>/dev/null; then \
 	    git -C "$(PASEO)" apply "$$patch"; \
 	  fi; \
 	done
+endef
+
+porffor-patches: source-patches patches
 
 porffor-build: porffor-patches
 	$(MAKE) paseo-build
@@ -182,6 +144,7 @@ porffor-build: porffor-patches
 porffor-cli: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo"
+	cp "$(PASEO)/packages/server/package.json" "$(BUILD_DIR)/porffor/"
 
 porffor-supervisor: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
