@@ -55,7 +55,8 @@ same CLI and daemon scenarios with the Porffor artifacts and verify that the
 test processes use those artifacts. For a focused native check, run
 `python3 scripts/porffor-daemon-check.py /path/to/installed/paseo`. It uses
 an isolated home and checks daemon readiness, status, agent and provider
-listing, and shutdown. The native gate also requires zero
+listing, and shutdown. Add `--terminal-restart` to exercise a real shell
+and verify its output is retained during a daemon worker restart. The native gate also requires zero
 runtime fallbacks to Node or scriptc and zero stubs. The default-built CLI
 matched the eight initial recordings. Changing one recorded result made the
 replay exit with status 1. The full suite has yet to pass with Porffor.
@@ -192,4 +193,12 @@ The pinned workspace's Node `npm test` run hit its 15-minute limit in
 the server unit suite. Before that limit it reported missing Expo
 dependencies, SDK boundary failures, and additional client, protocol,
 and server failures. The focused serial protocol run passed all 879
-tests. The full native suite and clean shutdown are still open.
+tests. The full native suite remains open.
+
+The signal-aware native supervisor and the diagnostic worker passed the
+installed checks for startup, status, agent listing, provider listing,
+and clean shutdown. A separate CLI run opened a real PTY, wrote a marker
+in the shell, restarted the daemon worker, and captured the marker from
+the same terminal afterward. The diagnostic worker still bypasses the
+event-loop delay monitor, so the clean build with both metrics APIs
+remains the release gate.

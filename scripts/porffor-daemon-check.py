@@ -9,7 +9,7 @@ import tempfile
 import time
 
 
-def check(binary):
+def check(binary, terminal_restart):
     with tempfile.TemporaryDirectory(prefix="paseo-porffor-daemon-") as folder:
         home = Path(folder)
         env = {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
@@ -18,9 +18,9 @@ def check(binary):
                    PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD="0", PASEO_DICTATION_ENABLED="0",
                    PASEO_VOICE_MODE_ENABLED="0", NO_COLOR="1", TERM="dumb")
 
-        def command(*args):
+        def command(*args, timeout=30):
             return subprocess.run([binary, *args], env=env, cwd=home, check=True,
-                                  timeout=20, capture_output=True, text=True).stdout
+                                  timeout=timeout, capture_output=True, text=True).stdout
 
         command("daemon", "config", "set", "daemon.listen", "127.0.0.1:0")
         command("daemon", "config", "set", "daemon.relay.enabled", "false")
@@ -39,6 +39,20 @@ def check(binary):
                 time.sleep(0.2)
             for args in (("daemon", "status"), ("ls",), ("provider", "ls")):
                 print(command(*args).strip())
+            if terminal_restart:
+                workspace = home / "workspace"
+                workspace.mkdir()
+                subprocess.run(["git", "init", "--quiet", str(workspace)], env=env,
+                               check=True, capture_output=True, text=True, timeout=10)
+                terminal = "porffor-smoke-terminal"
+                marker = "paseo-porffor-terminal-restart"
+                command("terminal", "create", "--cwd", str(workspace), "--name", terminal)
+                command("terminal", "send-keys", terminal, f"printf '%s\\n' {marker}", "Enter")
+                command("daemon", "restart", "--timeout", "45", timeout=55)
+                captured = command("terminal", "capture", terminal)
+                if marker not in captured.splitlines():
+                    raise RuntimeError("Terminal output was not preserved across daemon restart")
+                print("The terminal preserved shell output across daemon restart")
             command("daemon", "stop")
             if process.wait(timeout=20) != 0:
                 raise RuntimeError(f"Daemon exited with status {process.returncode}")
@@ -63,4 +77,7 @@ def check(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paseo", type=Path)
-    raise SystemExit(check(str(parser.parse_args().paseo.resolve())))
+    parser.add_argument("--terminal-restart", action="store_true",
+                        help="create a terminal and verify its shell output survives restart")
+    args = parser.parse_args()
+    raise SystemExit(check(str(args.paseo.resolve()), args.terminal_restart))
