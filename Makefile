@@ -261,7 +261,12 @@ PORFFOR_DAEMON_TEST_FLAGS ?= --terminal-restart
 PORFFOR_TEST_SPEECH_WORKER ?= $(BUILD_DIR)/porffor/paseo-speech-worker
 PYTHON ?= python3
 
-.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check
+.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check porffor-web-stream-check
+porffor-web-stream-check:
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-web-stream-check.mjs" -o "$(BUILD_DIR)/porffor/web-stream-check"
+	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/web-stream-check"
+
 porffor-async-return-check:
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-async-return-check.ts" -o "$(BUILD_DIR)/porffor/async-return-check"

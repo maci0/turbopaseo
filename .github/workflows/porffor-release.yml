@@ -64,7 +64,7 @@ jobs:
           printf 'PORF=node --max-old-space-size=8192 --experimental-import-text %s/runtime/index.js\n' "$compiler" >> "$GITHUB_ENV"
       - name: Build release assets
         run: |
-          make porffor-async-return-check porffor-sqlite-check
+          make porffor-async-return-check porffor-sqlite-check porffor-web-stream-check
           make porffor-deps
           make dist
       - name: Verify the installed archive
