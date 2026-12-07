@@ -1,7 +1,8 @@
 # Native Paseo builds.
+.DEFAULT_GOAL := porffor-cli
 #
-# `make` builds the host executable. `make all` builds Linux and macOS,
-# each for x86_64 and aarch64.
+# `make` builds the Porffor CLI. The earlier scriptc host and cross targets
+# are available explicitly.
 #
 # Two submodules: paseo/ is upstream Paseo, pristine at its release tag;
 # work/paseo is the working tree (branch turbopaseo of the fork), that tag plus
@@ -104,7 +105,8 @@ help:
 	@echo "entry:        $(COMPILE_DIR)/$(ENTRY)"
 	@echo "output dir:   $(BUILD_DIR)"
 	@echo
-	@echo "make                  host executable ($(BUILD_DIR)/paseo-$(HOST_NAME)*)"
+	@echo "make                  Porffor CLI ($(BUILD_DIR)/porffor/paseo)"
+	@echo "make host             scriptc host executable ($(BUILD_DIR)/paseo-$(HOST_NAME)*)"
 	@echo "make all              every executable target"
 	@echo "make <name>           one target (make list)"
 	@echo "make daemon           host daemon ($(BUILD_DIR)/paseo-daemon-$(HOST_NAME), with lib/ and assets/ beside it)"

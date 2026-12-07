@@ -41,17 +41,17 @@ tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 
 `tp` refuses to replace a `bin/paseo` that is not its own symlink, such as an npm-installed Paseo. A running daemon keeps the old binary until `paseo daemon restart`. The native daemon uses `~/.paseo` and port 6767 like Node Paseo, so stop a Node daemon first or pass `--home` to another directory. Tested against a local stand-in for the GitHub releases API (download through a redirect, checksum mismatch, install, update, self-update, remove); a package installed this way runs `daemon config set`, `daemon start`, `status`, `ls`, `provider ls` and `daemon stop` with the repo hidden.
 
-## Build the host binary
+## Earlier scriptc builds
 
 scriptc 0.4.10, Node 24 or newer, and clang. Cross targets also need zig and the matching `@scriptc/runtime-*` pack.
 
 ```
 make paseo-deps
 make paseo-check   # the patched tree still typechecks, builds and runs under Node
-make
+make host
 ```
 
-`make` writes `builds/paseo-<host>`, for example `builds/paseo-linux-x64` on x86-64 Linux. `make dist` builds the CLI, the daemon and `tp`, and writes the release files: `dist/paseo-<version>-<host>.tar.gz` and `dist/tp-<host>`, each with a `.sha256`. `NODE_ISLANDS=off` is the default, so a package that scriptc cannot lower fails the build.
+`make host` writes `builds/paseo-<host>`, for example `builds/paseo-linux-x64` on x86-64 Linux. `make dist` builds the CLI, the daemon and `tp`, and writes the release files: `dist/paseo-<version>-<host>.tar.gz` and `dist/tp-<host>`, each with a `.sha256`. `NODE_ISLANDS=off` is the default, so a package that scriptc cannot lower fails the build.
 
 ```
 make list            # linux and darwin, x86_64 and aarch64
@@ -75,7 +75,7 @@ with `patches/porffor/member-expression-traversal.patch` applied in its
 checkout. The patch reuses the transformed receiver when lowering chained
 property accesses, avoiding repeated walks on deeply nested expressions.
 
-`make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
+`make` defaults to the Porffor CLI. `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
 needs a working daemon worker to serve requests. `make porffor-worker-c`
 generates C for that worker. The C generation check completed on Linux x64

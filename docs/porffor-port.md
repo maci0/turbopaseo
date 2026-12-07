@@ -54,3 +54,9 @@ same CLI and daemon scenarios with the Porffor artifacts and verify that the
 test processes use those artifacts. The native gate also requires zero
 runtime fallbacks to Node or scriptc and zero stubs. The eight current replay
 cases are the initial corpus. The full suite has yet to pass with Porffor.
+
+The initial Node CLI unit run on the pinned tree reported 358 passes, 18
+failures and one skip. The command classification and endpoint description
+fixes brought their two focused suites to 26/26. The initial run also found
+daemon lifecycle timeouts and plugin scaffold failures in the CLI-only
+dependency install. Those results still need a full workspace rerun.

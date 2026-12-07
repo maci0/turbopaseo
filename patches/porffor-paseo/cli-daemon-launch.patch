@@ -1,0 +1,18 @@
+diff --git a/packages/cli/src/commands/daemon/local-daemon.ts b/packages/cli/src/commands/daemon/local-daemon.ts
+index 7a86346..677e8dc 100644
+--- a/packages/cli/src/commands/daemon/local-daemon.ts
++++ b/packages/cli/src/commands/daemon/local-daemon.ts
+@@ -40,10 +40,10 @@ function resolveDaemonRunnerEntry(): string {
+   throw new Error("Unable to resolve @getpaseo/server package root for daemon runner");
+ }
+ 
+-// A scriptc CLI (process.argv[0] "scriptc") is no JavaScript runtime: it starts the native
+-// daemon that ships beside it (make dist). Node runs the server's supervisor script.
++// The AOT CLI starts the native daemon that ships beside it.
++// Node runs the server supervisor script.
+ function resolveDaemonCommand(): { command: string; args: string[] } {
+-  if (process.argv[0] === "scriptc") {
++  if (process.argv[0] === "scriptc" || process.versions.v8 === "0.0.0") {
+     return { command: path.join(path.dirname(process.execPath), "paseo-daemon"), args: [] };
+   }
+   const entry = resolveDaemonRunnerEntry();
