@@ -1,0 +1,36 @@
+diff --git a/runtime/node/internal/fetch-client.js b/runtime/node/internal/fetch-client.js
+index bd24b24..26a116d 100644
+--- a/runtime/node/internal/fetch-client.js
++++ b/runtime/node/internal/fetch-client.js
+@@ -6,6 +6,9 @@ import { URL } from '../url.js';
+ import { Headers, Request, Response } from './fetch.js';
+ import { newReadableStreamFromStreamReadable } from './webstreams/adapters.js';
+ 
++let selectProxyAgent;
++export const setFetchProxyAgent = selector => { selectProxyAgent = selector; };
++
+ const redirectStatuses = [ 301, 302, 303, 307, 308 ];
+ const nullBodyStatuses = [ 101, 204, 205, 304 ];
+ 
+@@ -41,7 +44,8 @@ const send = (request, url, redirects, resolve, reject) => {
+   headers['user-agent'] ??= 'node';
+ 
+   const signal = request._signal;
+-  const req = (url.protocol === 'https:' ? https : http).request(url, { method: request.method, headers }, res => {
++  const agent = selectProxyAgent?.(url.href);
++  const req = (url.protocol === 'https:' ? https : http).request(url, { method: request.method, headers, agent }, res => {
+     const status = res.statusCode;
+     if (redirectStatuses.includes(status) && res.headers.location !== undefined && request.redirect !== 'manual') {
+       res.resume();
+diff --git a/runtime/node/internal/undici.js b/runtime/node/internal/undici.js
+index 0f0951e..95de896 100644
+--- a/runtime/node/internal/undici.js
++++ b/runtime/node/internal/undici.js
+@@ -41,6 +41,7 @@ export const getGlobalDispatcher = () => globalDispatcher;
+ // fetch and its classes already are the globals
+ export const install = () => {};
+ 
++export { setFetchProxyAgent } from './fetch-client.js';
+ export { fetch, Headers, Request, Response, FormData };
+ 
+ export default {

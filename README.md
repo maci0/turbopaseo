@@ -71,9 +71,10 @@ the compiler command and `PORFFOR_OPT` to select the optimization level
 
 Run `git submodule update --init work/paseo` and `make porffor-deps` before
 building the CLI or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
-with `patches/porffor/member-expression-traversal.patch` applied in its
-checkout. The patch reuses the transformed receiver when lowering chained
-property accesses, avoiding repeated walks on deeply nested expressions.
+with the patches in `patches/porffor/` applied in its checkout. The
+member-expression patch avoids repeated walks on deeply nested expressions.
+The fetch patch allows Paseo to supply the proxy agent for each request and
+redirect.
 
 `make` defaults to the Porffor CLI. `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor

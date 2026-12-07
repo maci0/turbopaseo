@@ -100,3 +100,11 @@ whose dispatcher stores options without applying them to fetch. Importing
 the actual Undici package by its entry path compiled and linked, then
 failed at runtime with `ReferenceError: MessagePort is not defined`. The
 proxy behavior remains part of the parity gate.
+
+The network patch removes the computed Undici load. On Porffor, the
+runtime fetch hook uses Paseo's existing CONNECT proxy agent and bypass
+rules. On Node, Paseo continues to configure the Undici dispatcher. A
+native probe passed a real loopback fetch and observed the expected CONNECT
+request at a local proxy. All 22 Paseo network tests passed under Node, and
+the daemon typecheck passed. A full worker rebuild is needed to verify the
+next startup stage.
