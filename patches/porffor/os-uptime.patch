@@ -1,0 +1,28 @@
+--- a/runtime/node/os.js
++++ b/runtime/node/os.js
+@@ -52,6 +52,17 @@
+ export const availableParallelism = () => {
+   let out = 0;
+   Porffor.c`out = uv_available_parallelism();`;
++  return out;
++};
++
++export const uptime = () => {
++  let out = 0, err = 0;
++  Porffor.c`{
++  double seconds = 0;
++  err = uv_uptime(&seconds);
++  out = seconds;
++}`;
++  checkError(err, 'uv_uptime');
+   return out;
+ };
+ 
+@@ -195,5 +206,5 @@
+ export const devNull = '/dev/null';
+ 
+ export default {
+-  arch, availableParallelism, constants, cpus, devNull, endianness, EOL, homedir, hostname, networkInterfaces, platform, release, tmpdir, totalmem, type, userInfo
+-};
++  arch, availableParallelism, constants, cpus, devNull, endianness, EOL, homedir, hostname, networkInterfaces, platform, release, tmpdir, totalmem, type, uptime, userInfo
++};

@@ -1,0 +1,30 @@
+--- a/runtime/node/internal/bytes.js
++++ b/runtime/node/internal/bytes.js
+@@ -144,7 +144,7 @@
+   FILE *file = f == 1 ? stdout : f == 2 ? stderr : NULL;
+   if (file) {
+     if (fwrite(p, 1, n, file) != n) err = errno;
+-    fflush(file);
++    if (fflush(file) == EOF && err == 0) err = errno;
+   } else {
+     for (size_t off = 0; off < n;) {
+       const ssize_t w = write(f, p + off, n - off);
+--- a/runtime/node/process.js
++++ b/runtime/node/process.js
+@@ -222,7 +222,15 @@
+   stream.write = (chunk, encoding, callback) => {
+     if (typeof encoding === 'function') callback = encoding;
+       else if (typeof chunk === 'string' && encoding != null && !/^utf-?8$/i.test(encoding)) chunk = Buffer.from(chunk, encoding);
+-    writeFd(fd, chunk);
++    const err = writeFd(fd, chunk);
++    if (err) {
++      const error = errnoError(err, 'write');
++      nextTick(() => {
++        if (callback) callback(error);
++        stream.emit('error', error);
++      });
++      return false;
++    }
+     if (callback) nextTick(callback, null);
+     return true;
+   };

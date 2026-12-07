@@ -64,7 +64,7 @@ jobs:
           printf 'PORF=node --max-old-space-size=8192 --experimental-import-text %s/runtime/index.js\n' "$compiler" >> "$GITHUB_ENV"
       - name: Build release assets
         run: |
-          make porffor-async-return-check porffor-sqlite-check porffor-web-stream-check
+          make porffor-async-return-check porffor-sqlite-check porffor-web-stream-check porffor-stdio-check
           make porffor-deps
           make dist
       - name: Verify the installed archive
@@ -78,6 +78,11 @@ jobs:
           test "$(PATH=/usr/bin:/bin "$prefix/bin/paseo" --version)" = "$version"
           cd ..
           candidate=$(readlink -f "$prefix/bin/paseo")
+          (
+            mv work/paseo work/paseo-build-source
+            trap 'mv work/paseo-build-source work/paseo' EXIT
+            PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate"
+          )
           make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
             PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"
           make porffor-speech-check PORFFOR_TEST_SPEECH_WORKER="$(dirname "$candidate")/paseo-speech-worker"
