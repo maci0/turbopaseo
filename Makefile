@@ -65,6 +65,7 @@ help:
 	@echo "make porffor-cli      link the Porffor CLI"
 	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
 	@echo "make porffor-worker    link the Porffor daemon worker"
+	@echo "make porffor-parity-check  check CLI replay, daemon lifecycle and local ACP using installed binaries"
 	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             Porffor archive and checksum in $(DIST_DIR)"
@@ -221,6 +222,23 @@ porffor-worker: porffor-build porffor-terminal-worker
 porffor-worker-c: porffor-build porffor-xterm
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
+
+# The Node test harness can drive the candidate without standing in for its daemon.
+PORFFOR_TEST_CLI ?= $(BUILD_DIR)/porffor/paseo
+PORFFOR_TEST_RUNTIME_PATH ?= /usr/bin:/bin
+PYTHON ?= python3
+
+.PHONY: porffor-parity-check
+porffor-parity-check:
+	@test -x "$(PORFFOR_TEST_CLI)"
+	cd "$(PASEO)" && $(NPM) run build --workspace=@getpaseo/cli
+	@set -eu; recording=$$(mktemp); trap 'rm -f "$$recording"' EXIT; \
+	  $(PYTHON) scripts/porffor-replay.py record "$$recording" "$(PASEO)/packages/cli/bin/paseo"; \
+	  $(PYTHON) scripts/porffor-replay.py replay "$$recording" "$(PORFFOR_TEST_CLI)"
+	@python=$$(command -v "$(PYTHON)"); \
+	  PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$$python" scripts/porffor-daemon-check.py "$(PORFFOR_TEST_CLI)" --terminal-restart
+	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/42-test-daemon-ephemeral-port.test.ts
+	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/48-cursor-inspect.test.ts
 
 # Stage Porffor artifacts and assets together, as the supervisor and native
 # extensions resolve siblings from their executable directory.

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise an installed Porffor CLI and its real daemon in an isolated home."""
+"""Exercise an installed Paseo CLI and its real daemon in an isolated home."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -37,8 +38,22 @@ def check(binary, terminal_restart):
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Daemon never reported readiness")
                 time.sleep(0.2)
-            for args in (("daemon", "status"), ("ls",), ("provider", "ls")):
-                print(command(*args).strip())
+            def status():
+                result = json.loads(command("--json", "daemon", "status"))
+                if result.get("connectedDaemon") != "reachable":
+                    raise RuntimeError(f"Daemon status RPC was unreachable: {result}")
+                if not isinstance(result.get("workerPid"), int):
+                    raise RuntimeError(f"Daemon status RPC omitted the worker PID: {result}")
+                return result
+
+            before = status()
+            print(f"Daemon {before['listen']} answered status with worker {before['workerPid']}")
+            if json.loads(command("--json", "ls")) != []:
+                raise RuntimeError("Fresh daemon returned an unexpected agent list")
+            providers = json.loads(command("--json", "provider", "ls"))
+            if not any(entry.get("provider") == "codex" for entry in providers):
+                raise RuntimeError("Provider RPC omitted Codex")
+            print("Agent and provider listing checks passed")
             if terminal_restart:
                 workspace = home / "workspace"
                 workspace.mkdir()
@@ -49,6 +64,9 @@ def check(binary, terminal_restart):
                 command("terminal", "create", "--cwd", str(workspace), "--name", terminal)
                 command("terminal", "send-keys", terminal, f"printf '%s\\n' {marker}", "Enter")
                 command("daemon", "restart", "--timeout", "45", timeout=55)
+                after = status()
+                if after.get("pid") != before.get("pid") or after["workerPid"] == before["workerPid"]:
+                    raise RuntimeError("Restart did not replace the worker under the same supervisor")
                 captured = command("terminal", "capture", terminal)
                 if marker not in captured.splitlines():
                     raise RuntimeError("Terminal output was not preserved across daemon restart")
@@ -56,7 +74,7 @@ def check(binary, terminal_restart):
             command("daemon", "stop")
             if process.wait(timeout=20) != 0:
                 raise RuntimeError(f"Daemon exited with status {process.returncode}")
-        except (RuntimeError, subprocess.SubprocessError) as error:
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
             print(output.read_text().strip())
             if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                 print(error.stderr.strip())
@@ -70,7 +88,7 @@ def check(binary, terminal_restart):
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid, 9)
                     process.wait()
-        print("Native daemon started, served CLI requests, and shut down")
+        print("Daemon started, served CLI requests, and shut down")
         return 0
 
 

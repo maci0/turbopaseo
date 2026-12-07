@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const binary = resolve(process.argv[2]);
+const { version } = JSON.parse(await readFile("packages/server/package.json", "utf8"));
 const { connectTerminalWorker } = await import(pathToFileURL(resolve(
   "packages/server/src/terminal/terminal-worker-client.ts"
 )).href);
@@ -35,7 +36,7 @@ function request(message) {
 try {
   await mkdir(records, { mode: 0o700 });
   const started = JSON.parse(execFileSync(binary, [
-    "--launch", "--paseo-home", home, "--paseo-version", "0.15.4",
+    "--launch", "--paseo-home", home, "--paseo-version", version,
     "--record-id", "porffor-terminal-check",
   ], { encoding: "utf8", timeout: 10_000 }));
   workerPid = started.pid;
@@ -44,7 +45,7 @@ try {
     socketPath: record.socketPath, secret: record.secret, timeoutMs: 5000,
   });
   assert.equal(connection.workerPid, workerPid);
-  connection.onMessage(message => {
+  connection.on("message", message => {
     if (message.type !== "response" || pending?.requestId !== message.requestId) return;
     pending.finish(message.ok ? null : new Error(message.error), message.result);
   });
@@ -65,6 +66,10 @@ try {
   await request({ type: "shutdown" });
   workerPid = undefined;
   console.log("Native terminal worker authenticated, created a shell, captured output, and shut down");
+} catch (error) {
+  const log = await readFile(join(home, "terminal-worker.log"), "utf8").catch(() => "");
+  if (log) console.error(log);
+  throw error;
 } finally {
   connection?.disconnect();
   if (workerPid) {

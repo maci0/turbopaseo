@@ -22,6 +22,17 @@ matched all eight recorded Node cases. Porffor generated C for the
 complete daemon worker. A full native daemon lifecycle run and full
 suite verification for this release remain open.
 
+The terminal worker uses the compatible V8 binary codec on Porffor.
+Twelve codec tests passed against Node's serializer and the v0.20.0
+Node client authenticated with the real Porffor terminal worker, created
+a shell, captured its output, and shut it down.
+
+Run `make porffor-parity-check` after building the installed binaries.
+It checks CLI transcripts against Node, exercises terminal retention and
+shutdown without Node on the daemon's runtime path, and runs the
+upstream ephemeral-port and Cursor ACP fixtures through the native CLI.
+Use `PORFFOR_TEST_CLI` to point at another installed candidate.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and

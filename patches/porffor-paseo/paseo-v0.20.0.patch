@@ -17,7 +17,7 @@ index ed50359..9a62d92 100644
 @@ -13,6 +13,11 @@ import { connectToDaemon } from "../../utils/client.js";
  const repo = fileURLToPath(new URL("../../../../..", import.meta.url));
  const cli = path.join(repo, "packages/cli/dist/index.js");
- 
+
 +function cliInvocation(args: string[]): [string, string[]] {
 +  const nativeCli = process.env.PASEO_TEST_CLI;
 +  return nativeCli ? [nativeCli, args] : [process.execPath, [cli, ...args]];
@@ -136,7 +136,7 @@ index 0753a9c..bca146c 100644
 +import { readFileSync } from "node:fs";
 +import { dirname, join } from "node:path";
  import { createRequire } from "node:module";
- 
+
  declare const __PASEO_CLI_VERSION__: string | undefined;
 @@ -11,7 +13,11 @@ export function resolveCliVersion(): string {
      return __PASEO_CLI_VERSION__;
@@ -151,6 +151,68 @@ index 0753a9c..bca146c 100644
    if (typeof packageJson.version === "string" && packageJson.version.trim().length > 0) {
      return packageJson.version.trim();
    }
+diff --git a/packages/cli/tests/helpers/local-cli.ts b/packages/cli/tests/helpers/local-cli.ts
+index e6d22bb..4c17153 100644
+--- a/packages/cli/tests/helpers/local-cli.ts
++++ b/packages/cli/tests/helpers/local-cli.ts
+@@ -14,6 +14,8 @@ export function runLocalPaseo(
+   cwd = process.cwd(),
+ ): ProcessPromise {
+   $.verbose = false;
++  const nativeCli = process.env.PASEO_TEST_CLI;
++  const command = nativeCli ? [nativeCli] : [process.execPath, CLI_ENTRY];
+   return $({
+     cwd,
+     env: {
+@@ -24,5 +26,5 @@ export function runLocalPaseo(
+       HOME: cliHome,
+       USERPROFILE: cliHome,
+     },
+-  })`${process.execPath} ${CLI_ENTRY} ${args}`.nothrow();
++  })`${command} ${args}`.nothrow();
+ }
+diff --git a/packages/cli/tests/helpers/test-daemon.ts b/packages/cli/tests/helpers/test-daemon.ts
+index cccd893..a185922 100644
+--- a/packages/cli/tests/helpers/test-daemon.ts
++++ b/packages/cli/tests/helpers/test-daemon.ts
+@@ -45,6 +45,10 @@ const TEST_DAEMON_ENV_DEFAULTS: Record<string, string> = {
+ };
+ const TEST_DAEMON_HOST = "127.0.0.1";
+ const TSX_ENTRY = fileURLToPath(import.meta.resolve("tsx/cli"));
++const CLI_SOURCE = join(import.meta.dirname, "..", "..", "src", "index.ts");
++const nativeCli = process.env.PASEO_TEST_CLI;
++const cliCommand = nativeCli ?? process.execPath;
++const cliArgs = nativeCli ? [] : [TSX_ENTRY, CLI_SOURCE];
+
+ const DEFAULT_OUTPUT_CAPTURE_LIMIT = 256 * 1024;
+ const TEST_OUTPUT_CAPTURE_LIMIT = Number.parseInt(
+@@ -245,12 +249,7 @@ export async function startTestDaemon(options?: {
+       : await createTempDirs();
+   const timeout = options?.timeout ?? 30000;
+
+-  // Find the CLI entry point - use the source file directly with tsx
+-  const cliDir = join(import.meta.dirname, "..", "..");
+-  const cliSrcPath = join(cliDir, "src", "index.ts");
+-
+-  // Start daemon process using tsx to run TypeScript directly
+-  const daemonProcess = spawn(process.execPath, [TSX_ENTRY, cliSrcPath, "daemon", "run"], {
++  const daemonProcess = spawn(cliCommand, [...cliArgs, "daemon", "run"], {
+     cwd: options?.cwd,
+     env: {
+       ...Object.fromEntries(
+@@ -367,11 +366,8 @@ export async function runPaseoCli(
+   const timeout = options?.timeout ?? 60000;
+   const cwd = options?.cwd ?? ctx.workDir;
+
+-  const cliDir = join(import.meta.dirname, "..", "..");
+-  const cliSrcPath = join(cliDir, "src", "index.ts");
+-
+   return new Promise((resolve, reject) => {
+-    const proc = spawn(process.execPath, [TSX_ENTRY, cliSrcPath, ...args], {
++    const proc = spawn(cliCommand, [...cliArgs, ...args], {
+       env: {
+         ...Object.fromEntries(
+           Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_")),
 diff --git a/packages/protocol/scripts/generate-validation-aot.mjs b/packages/protocol/scripts/generate-validation-aot.mjs
 index 40a29b2..6651eae 100644
 --- a/packages/protocol/scripts/generate-validation-aot.mjs
@@ -177,7 +239,7 @@ index 40a29b2..6651eae 100644
    ...sessionTags.map((tag, index) => `  ${JSON.stringify(tag)}: ${sessionExport(index)},`),
 @@ -167,7 +168,15 @@ const sessionMessageValidators = [
  ].join("\n");
- 
+
  await mkdir(dirname(output), { recursive: true });
 -await writeFile(output, `${content}\n${sessionMessageValidators}`);
 +const moduleExports = [];
@@ -189,7 +251,7 @@ index 40a29b2..6651eae 100644
 +  moduleExports.push(`import { ${names} } from "./${module}.js";`, `export { ${names} };`);
 +}
 +await writeFile(output, `${moduleExports.join("\n")}\n${sessionMessageValidators}`);
- 
+
  const generatedDefaults = generateMessageDefaultsModule({
    sessionOutboundMessageOptions,
 diff --git a/packages/protocol/tests/validation/ws-outbound.test.ts b/packages/protocol/tests/validation/ws-outbound.test.ts
@@ -199,7 +261,7 @@ index 507fae9..f7cbb7f 100644
 @@ -19,6 +19,18 @@ const generatedWSOutboundPath = resolve(
  );
  const require = createRequire(import.meta.url);
- 
+
 +async function readGeneratedValidatorModules(): Promise<string[]> {
 +  const entry = await readFile(generatedWSOutboundPath, "utf8");
 +  const imports = [...entry.matchAll(/from "(\.\/ws-outbound\.aot-\d+)\.js"/g)];
@@ -217,17 +279,17 @@ index 507fae9..f7cbb7f 100644
    await mkdir(scratchRoot, { recursive: true });
 @@ -327,8 +339,8 @@ const SourceSchema = z.object({
    });
- 
+
    it("emits runtime imports with .js extensions", async () => {
 -    const generated = await readFile(generatedWSOutboundPath, "utf8");
 -    expect(generated).toContain('from "./ws-outbound-schema-metadata.js"');
 +    const modules = await readGeneratedValidatorModules();
 +    expect(modules.join("\n")).toContain('from "./ws-outbound-schema-metadata.js"');
    });
- 
+
    it("accepts a forge.search.response envelope", () => {
 @@ -387,9 +399,13 @@ const SourceSchema = z.object({
- 
+
    it("keeps each generated validator function small", async () => {
      // A single function for the whole protocol made V8's Maglev tier spend ~800 MB and seconds compiling it.
 -    const generated = await readFile(generatedWSOutboundPath, "utf8");
@@ -240,7 +302,7 @@ index 507fae9..f7cbb7f 100644
 +      );
 +      return starts.map((start, index) => (starts[index + 1] ?? generated.length) - start);
 +    });
- 
+
      expect(Math.max(...sizes)).toBeLessThan(1_000_000);
      expect(sizes.length).toBeGreaterThan(1);
 diff --git a/packages/server/scripts/supervisor-entrypoint.ts b/packages/server/scripts/supervisor-entrypoint.ts
@@ -248,7 +310,7 @@ index 7d0e7f5..806b824 100644
 --- a/packages/server/scripts/supervisor-entrypoint.ts
 +++ b/packages/server/scripts/supervisor-entrypoint.ts
 @@ -100,8 +100,19 @@ function resolvePackagedNodeEntrypointRunnerPath(currentScriptPath: string): str
- 
+
  async function main(): Promise<void> {
    const config = parseConfig(process.argv.slice(2));
 -  const workerEntry = config.devMode ? resolveDevWorkerEntry() : resolveWorkerEntry();
@@ -315,7 +377,7 @@ index ae08dc9..a4f3306 100644
 @@ -18,6 +18,11 @@ import {
  } from "../../tools/types.js";
  import type { McpClientTool } from "../../mcp-client-connection.js";
- 
+
 +const bridgeFilesUrl =
 +  process.versions.v8 === "0.0.0"
 +    ? pathToFileURL(path.join(path.dirname(process.execPath), "opencode", "bridge.js")).href
@@ -323,9 +385,9 @@ index ae08dc9..a4f3306 100644
 +
  const INTERNAL_PREFIX = "/_internal/opencode";
  const MAX_REQUEST_BYTES = 1024 * 1024;
- 
+
 @@ -185,7 +190,7 @@ export class OpenCodeBridge {
- 
+
    private async materializePlugin(version: 1 | 2 = 1): Promise<string> {
      if (version === 2) return materializeOpenCodeV2Plugin(this.paseoHome);
 -    const artifact = await loadOpenCodeBridgePluginArtifact(import.meta.url);
@@ -335,7 +397,7 @@ index ae08dc9..a4f3306 100644
      await writeFileAtomic(destination, artifact);
 @@ -355,12 +360,12 @@ export class OpenCodeBridge {
  }
- 
+
  export async function materializeOpenCodeV2Plugin(paseoHome: string): Promise<string> {
 -  const artifact = await loadOpenCodeBridgePluginArtifact(import.meta.url, undefined, 2);
 +  const artifact = await loadOpenCodeBridgePluginArtifact(bridgeFilesUrl, undefined, 2);
@@ -360,18 +422,18 @@ index e8ee986..1d7a823 100644
  import type { DaemonPasswordStore } from "./auth/daemon-password-store.js";
 @@ -39,11 +39,11 @@ export async function isBearerTokenValidAsync(input: BearerValidationInput): Pro
  }
- 
+
  export function hashDaemonPassword(password: string): string {
 -  return hashSync(password, DAEMON_PASSWORD_BCRYPT_COST);
 +  return hashSync(password, genSaltSync(DAEMON_PASSWORD_BCRYPT_COST));
  }
- 
+
 -export function hashDaemonPasswordAsync(password: string): Promise<string> {
 -  return hash(password, DAEMON_PASSWORD_BCRYPT_COST);
 +export async function hashDaemonPasswordAsync(password: string): Promise<string> {
 +  return hash(password, await genSalt(DAEMON_PASSWORD_BCRYPT_COST));
  }
- 
+
  export function resolveDaemonPasswordHash(auth: DaemonAuthConfig | undefined): string | undefined {
 diff --git a/packages/server/src/server/config.ts b/packages/server/src/server/config.ts
 index 1dc39c2..a89d329 100644
@@ -379,12 +441,12 @@ index 1dc39c2..a89d329 100644
 +++ b/packages/server/src/server/config.ts
 @@ -48,6 +48,7 @@ interface ResolveBundledWebUiDistDirInput {
  }
- 
+
  export function resolveBundledWebUiDistDir(input: ResolveBundledWebUiDistDirInput = {}): string {
 +  if (process.versions.v8 === "0.0.0") return path.join(path.dirname(process.execPath), "web-ui");
    const moduleUrl = input.moduleUrl ?? import.meta.url;
    const moduleDir = path.dirname(fileURLToPath(moduleUrl));
- 
+
 diff --git a/packages/server/src/server/daemon-version.ts b/packages/server/src/server/daemon-version.ts
 index 8985a29..e518933 100644
 --- a/packages/server/src/server/daemon-version.ts
@@ -392,7 +454,7 @@ index 8985a29..e518933 100644
 @@ -1,3 +1,4 @@
 +import { pathToFileURL } from "node:url";
  import { PackageVersionResolutionError, resolvePackageVersion } from "./package-version.js";
- 
+
  const SERVER_PACKAGE_NAME = "@getpaseo/server";
 @@ -7,7 +8,7 @@ export class DaemonVersionResolutionError extends PackageVersionResolutionError
  export function resolveDaemonVersion(moduleUrl: string = import.meta.url): string {
@@ -412,7 +474,7 @@ index 46565d8..5289667 100644
 -import { EnvHttpProxyAgent, Pool, setGlobalDispatcher } from "undici";
 +import * as undici from "undici";
  import { HttpsProxyAgent } from "https-proxy-agent";
- 
+
 +const { EnvHttpProxyAgent, Pool, setGlobalDispatcher } = undici;
 +
  interface ProxyEnvironment {
@@ -458,7 +520,7 @@ index ff4bf25..2efed16 100644
 +++ b/packages/server/src/server/orchestration-skills/internal/paths.ts
 @@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
  import type { SkillTargets } from "./operations.js";
- 
+
  export function resolveBundledSkillsDir(moduleUrl: string | URL = import.meta.url): string {
 +  if (process.versions.v8 === "0.0.0") return path.join(path.dirname(process.execPath), "skills");
    const moduleDir = path.dirname(fileURLToPath(moduleUrl));
@@ -470,7 +532,7 @@ index 2f5558c..6128002 100644
 +++ b/packages/server/src/server/plugins/builtin/index.ts
 @@ -26,6 +26,8 @@ export const builtinPlugins = [
  ] as const;
- 
+
  export function resolveBuiltinPluginsRoot(moduleUrl: string | URL = import.meta.url): string {
 +  if (process.versions.v8 === "0.0.0")
 +    return path.join(path.dirname(process.execPath), "builtin-plugins");
@@ -539,18 +601,18 @@ index 97438c1..f081255 100644
  import { EventEmitter } from "node:events";
 +import path from "node:path";
  import { fileURLToPath } from "node:url";
- 
+
  import { pcm16leToFloat32 } from "../../../audio.js";
 @@ -42,6 +43,9 @@ interface SherpaVadModule {
  }
- 
+
  export function resolveBundledSileroVadModelPath(): string {
 +  if (process.versions.v8 === "0.0.0") {
 +    return path.join(path.dirname(process.execPath), "assets", "silero_vad.onnx");
 +  }
    return fileURLToPath(new URL("./assets/silero_vad.onnx", import.meta.url));
  }
- 
+
 diff --git a/packages/server/src/terminal/paseo-cli-path.ts b/packages/server/src/terminal/paseo-cli-path.ts
 index 18dff56..eaf6317 100644
 --- a/packages/server/src/terminal/paseo-cli-path.ts
@@ -558,7 +620,7 @@ index 18dff56..eaf6317 100644
 @@ -23,6 +23,10 @@ export function resolvePaseoCliExecutablePath(): string | null {
      return resolvePath(configuredCli);
    }
- 
+
 +  if (process.versions.v8 === "0.0.0") {
 +    const sibling = join(dirname(process.execPath), "paseo");
 +    return existsSync(sibling) ? sibling : null;
@@ -566,6 +628,39 @@ index 18dff56..eaf6317 100644
    const cliEntrypoint = resolvePaseoCliBinEntrypoint();
    if (!cliEntrypoint) {
      return null;
+diff --git a/packages/server/src/terminal/terminal-worker-frames.ts b/packages/server/src/terminal/terminal-worker-frames.ts
+index 897e918..6f5ec64 100644
+--- a/packages/server/src/terminal/terminal-worker-frames.ts
++++ b/packages/server/src/terminal/terminal-worker-frames.ts
+@@ -1,5 +1,10 @@
+ import type { Socket } from "node:net";
+ import { deserialize, serialize } from "node:v8";
++import { deserializeV8, serializeV8 } from "./terminal-worker-v8-codec.js";
++
++const native = process.versions.v8 === "0.0.0";
++const serializePayload = native ? serializeV8 : serialize;
++const deserializePayload = native ? deserializeV8 : deserialize;
+
+ // Frames on the terminal worker socket: a 4-byte big-endian length, then a v8-serialized
+ // payload (the same structured-clone semantics the old fork IPC used with
+@@ -16,7 +21,7 @@ export class TerminalWorkerFrameError extends Error {
+ }
+
+ export function encodeFrame(value: unknown): Buffer {
+-  const payload = serialize(value);
++  const payload = serializePayload(value);
+   if (payload.length > MAX_FRAME_BYTES) {
+     throw new TerminalWorkerFrameError(
+       `Terminal worker frame of ${payload.length} bytes is too large`,
+@@ -40,7 +45,7 @@ export class FrameDecoder {
+       }
+       const end = FRAME_HEADER_BYTES + length;
+       if (this.buffered.length < end) break;
+-      messages.push(deserialize(this.buffered.subarray(FRAME_HEADER_BYTES, end)));
++      messages.push(deserializePayload(this.buffered.subarray(FRAME_HEADER_BYTES, end)));
+       this.buffered = this.buffered.subarray(end);
+     }
+     return messages;
 diff --git a/packages/server/src/terminal/terminal-worker-launch.ts b/packages/server/src/terminal/terminal-worker-launch.ts
 index 573abe3..c5fdbf2 100644
 --- a/packages/server/src/terminal/terminal-worker-launch.ts
@@ -586,9 +681,9 @@ index 573abe3..c5fdbf2 100644
 +  resolveTerminalWorkerEntry,
 +  type TerminalWorkerEntry,
 +} from "./terminal-worker-runtime.js";
- 
+
  const LAUNCH_TIMEOUT_MS = 20_000;
- 
+
 @@ -33,10 +38,11 @@ export async function launchTerminalWorker(input: {
  }): Promise<{ record: TerminalWorkerRecord; recordPath: string }> {
    const recordId = randomUUID();
@@ -645,7 +740,7 @@ index b8dae73..41d635d 100644
 @@ -105,6 +106,31 @@ describe("terminal worker runtime copy", () => {
      }
    });
- 
+
 +  it("copies the native executable and preserves earlier native runtime versions", () => {
 +    const paseoHome = makeDir("tw-porffor-home-");
 +    const { bundleDirectory } = makeSources();
@@ -760,7 +855,7 @@ index 5a8f051..720e552 100644
 +    runtime: input.name,
    };
    if (isCompleteRuntime(directory)) return entry;
- 
+
 -  // An interrupted copy left behind: no worker can be running from it.
 -  rmSync(directory, { recursive: true, force: true });
 -  const temporary = path.join(root, `${TEMP_PREFIX}${name}-${randomUUID()}`);
@@ -780,20 +875,1035 @@ index 5a8f051..720e552 100644
      writeFileSync(
        path.join(temporary, RUNTIME_MARKER),
        `${JSON.stringify({ paseoVersion: input.paseoVersion, copiedAt: new Date().toISOString() })}\n`,
+diff --git a/packages/server/src/terminal/terminal-worker-v8-codec.test.ts b/packages/server/src/terminal/terminal-worker-v8-codec.test.ts
+new file mode 100644
+index 0000000..23d32d5
+--- /dev/null
++++ b/packages/server/src/terminal/terminal-worker-v8-codec.test.ts
+@@ -0,0 +1,399 @@
++import { describe, expect, it } from "vitest";
++import { deserialize, serialize } from "node:v8";
++import { deserializeV8, serializeV8, V8CodecError } from "./terminal-worker-v8-codec.js";
++
++// Deterministic generator (mulberry32) so a failing case reproduces from its seed.
++function createRandom(seed: number): () => number {
++  let state = seed >>> 0;
++  return () => {
++    state = (state + 0x6d2b79f5) >>> 0;
++    let t = state;
++    t = Math.imul(t ^ (t >>> 15), t | 1);
++    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
++    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
++  };
++}
++
++const NUMBERS = [
++  0,
++  -0,
++  1,
++  -1,
++  63,
++  64,
++  -64,
++  -65,
++  2147483647,
++  -2147483648,
++  2147483648,
++  -2147483649,
++  4294967295,
++  Number.MAX_SAFE_INTEGER,
++  Number.MIN_SAFE_INTEGER,
++  1.5,
++  -1e-300,
++  Number.MAX_VALUE,
++  Number.MIN_VALUE,
++  Infinity,
++  -Infinity,
++  NaN,
++  1731234567890,
++];
++
++const STRINGS = [
++  "",
++  "a",
++  "output",
++  "café ÿ",
++  "€",
++  "x€y",
++  "\u{1f600} emoji",
++  "\ud800 lone high",
++  "lone low \udc00",
++  "\x00\x1b[31mred\x1b[0m",
++  "a".repeat(200),
++  "€".repeat(70),
++];
++
++function randomString(random: () => number): string {
++  const kind = Math.floor(random() * 3);
++  const length = Math.floor(random() * 40);
++  let result = "";
++  for (let i = 0; i < length; i++) {
++    if (kind === 0) result += String.fromCharCode(0x20 + Math.floor(random() * 0x5f));
++    else if (kind === 1) result += String.fromCharCode(Math.floor(random() * 0x100));
++    else result += String.fromCharCode(Math.floor(random() * 0x10000));
++  }
++  return result;
++}
++
++function randomBytes(random: () => number, length: number): Buffer {
++  const bytes = Buffer.alloc(length);
++  for (let i = 0; i < length; i++) bytes[i] = Math.floor(random() * 256);
++  return bytes;
++}
++
++function randomLeaf(random: () => number): unknown {
++  switch (Math.floor(random() * 9)) {
++    case 0:
++      return NUMBERS[Math.floor(random() * NUMBERS.length)];
++    case 1:
++      return Math.floor(random() * 2 ** 32) - 2 ** 31;
++    case 2:
++      return (random() - 0.5) * 1e6;
++    case 3:
++      return STRINGS[Math.floor(random() * STRINGS.length)];
++    case 4:
++      return randomString(random);
++    case 5:
++      return random() < 0.5;
++    case 6:
++      return random() < 0.5 ? null : undefined;
++    case 7:
++      return randomBytes(random, Math.floor(random() * 300));
++    default:
++      return new Uint8Array(randomBytes(random, Math.floor(random() * 20)));
++  }
++}
++
++function randomValue(random: () => number, depth: number): unknown {
++  if (depth >= 4 || random() < 0.4) return randomLeaf(random);
++  const size = Math.floor(random() * 5);
++  switch (Math.floor(random() * 4)) {
++    case 0:
++      return Array.from({ length: size }, () => randomValue(random, depth + 1));
++    case 1: {
++      const object: Record<string, unknown> = {};
++      for (let i = 0; i < size; i++) {
++        const key = random() < 0.2 ? String(Math.floor(random() * 10)) : randomString(random);
++        object[key === "__proto__" ? "proto" : key] = randomValue(random, depth + 1);
++      }
++      return object;
++    }
++    case 2:
++      return new Map(
++        Array.from({ length: size }, () => [randomLeafKey(random), randomValue(random, depth + 1)]),
++      );
++    default:
++      return new Set(Array.from({ length: size }, () => randomLeafKey(random)));
++  }
++}
++
++function randomLeafKey(random: () => number): unknown {
++  return random() < 0.5 ? randomString(random) : Math.floor(random() * 100);
++}
++
++// Values the terminal worker protocol sends, built the way the worker and daemon build them.
++function representativeFrames(): unknown[] {
++  const activity = { state: "working", attentionReason: null, changedAt: 1731234567890 };
++  const replayData = Buffer.from("\x1b[H\x1b[2Jprompt € $ ", "utf8");
++  return [
++    { type: "hello", secret: "c2VjcmV0", protocolVersion: 5 },
++    { type: "helloAck", pid: 4242, protocolVersion: 5 },
++    {
++      type: "createTerminal",
++      requestId: "req-1",
++      options: {
++        cwd: "/home/user/project",
++        workspaceId: "ws-1",
++        env: { PATH: "/usr/bin", LANG: "C.UTF-8", "0": "index key" },
++        args: ["-l"],
++        rows: 24,
++        cols: 80,
++        activityUrl: null,
++        baseEnv: { HOME: "/home/user" },
++        paseoCliPath: null,
++      },
++    },
++    {
++      type: "send",
++      requestId: "req-2",
++      terminalId: "t1",
++      message: { type: "input", data: "ls\r" },
++    },
++    {
++      type: "terminalMessage",
++      terminalId: "t1",
++      message: { type: "output", data: "café │ \u{1f600}\r\n", revision: undefined },
++      replayPreamble: "\x1b[?2004h",
++    },
++    { type: "terminalReplay", requestId: "req-3", event: { type: "data", data: replayData } },
++    {
++      type: "terminalReplay",
++      requestId: "req-3",
++      event: {
++        type: "begin",
++        metadata: { rows: 24, cols: 80, retainedHistoryLines: 0, revision: 7, replayPreamble: "" },
++      },
++    },
++    {
++      type: "terminalExit",
++      terminalId: "t1",
++      info: { exitCode: null, signal: 15, lastOutputLines: ["bye", ""] },
++    },
++    { type: "terminalActivityChange", terminalId: "t1", activity, previous: activity },
++    { type: "response", requestId: "req-4", ok: false, error: "Terminal worker request failed" },
++    { type: "response", requestId: "req-5", ok: true, result: { lines: [], totalLines: 0 } },
++    { type: "a", data: new Map([["k", 1]]) },
++  ];
++}
++
++function holeyArray(): unknown[] {
++  const array: unknown[] = [1];
++  array[2] = 2;
++  return array;
++}
++
++describe("terminal worker v8 codec", () => {
++  it("writes the same bytes as v8.serialize for the protocol's frames", () => {
++    for (const frame of representativeFrames()) {
++      expect(serializeV8(frame).toString("hex")).toBe(serialize(frame).toString("hex"));
++    }
++  });
++
++  it("writes the same bytes as v8.serialize for deterministic leaves and containers", () => {
++    const shared = { x: 1 };
++    const buffer = Buffer.from([1, 2, 3]);
++    const cyclic: Record<string, unknown> = { name: "self" };
++    cyclic.self = cyclic;
++    const values: unknown[] = [
++      ...NUMBERS,
++      ...STRINGS.filter((value) => !/[\ud800-\udfff]/.test(value)),
++      true,
++      false,
++      null,
++      undefined,
++      [],
++      {},
++      new Map(),
++      new Set(),
++      new Set([1, "a", null]),
++      { 1: "x", b: 2, "4294967294": 3, "4294967295": 4, "2147483648": 5, "01": 6 },
++      { a: shared, b: shared, c: [shared] },
++      { a: buffer, b: buffer },
++      cyclic,
++      Buffer.alloc(0),
++      new Uint8Array([255, 0]),
++      new Int8Array([-1, 2]),
++      new Uint8ClampedArray([9]),
++      new Int16Array([-2, 300]),
++      new Uint16Array([65535]),
++      new Int32Array([-5, 2 ** 30]),
++      new Uint32Array([2 ** 32 - 1]),
++      new Float32Array([1.5, -0]),
++      new Float64Array([Math.PI, NaN]),
++      new Float64Array(new ArrayBuffer(24), 8, 1),
++      Buffer.from("subarray-of-a-pooled-buffer").subarray(3, 9),
++      Buffer.alloc(200_000, 7),
++      // Two-byte string data is aligned; these start at both odd and even offsets.
++      { a: "€" },
++      { ab: "€" },
++      ["€".repeat(64)],
++      [1, "€".repeat(64)],
++    ];
++    for (const value of values) {
++      expect(serializeV8(value).toString("hex")).toBe(serialize(value).toString("hex"));
++    }
++  });
++
++  it("round-trips generated values through node:v8 in both directions", () => {
++    for (let seed = 1; seed <= 400; seed++) {
++      const value = randomValue(createRandom(seed), 0);
++      expect(deserialize(serializeV8(value)), `seed ${seed}`).toStrictEqual(value);
++      expect(deserializeV8(serialize(value)), `seed ${seed}`).toStrictEqual(value);
++      expect(deserializeV8(serializeV8(value)), `seed ${seed}`).toStrictEqual(value);
++    }
++  });
++
++  it("reads every string and number form V8 can choose for the same value", () => {
++    // A slice of a two-byte string stays two-byte in V8 even when its content is ASCII.
++    const twoByteAscii = "€abcdefghijklmnopqrstuvwxyz".slice(1);
++    expect(serialize(twoByteAscii)[2]).toBe(0x63);
++    expect(deserializeV8(serialize(twoByteAscii))).toBe("abcdefghijklmnopqrstuvwxyz");
++    // A one-byte, UTF-8 and double encoding of values this encoder writes differently.
++    expect(deserializeV8(Buffer.from("ff0f5303e282ac", "hex"))).toBe("€");
++    expect(deserializeV8(Buffer.from("ff0f4e0000000000001440", "hex"))).toBe(5);
++    expect(deserializeV8(Buffer.from("ff0d22016f", "hex"))).toBe("o");
++    // A holey-kind array with every index filled is written in the sparse form.
++    const filled: unknown[] = [];
++    filled.length = 3;
++    filled[0] = "a";
++    filled[1] = { b: 1 };
++    filled[2] = 2 ** 40;
++    expect(serialize(filled)[2]).toBe(0x61);
++    expect(deserializeV8(serialize(filled))).toEqual(["a", { b: 1 }, 2 ** 40]);
++  });
++
++  it("keeps lone surrogates, -0 and NaN", () => {
++    for (const value of ["\ud800", "a\udc00b", -0, NaN]) {
++      expect(Object.is(deserializeV8(serialize(value)), value)).toBe(true);
++      expect(Object.is(deserialize(serializeV8(value)), value)).toBe(true);
++    }
++  });
++
++  it("decodes Buffer, Uint8Array and typed arrays as their own types and preserves identity", () => {
++    const buffer = Buffer.from("abc");
++    const decoded = deserializeV8(serialize({ a: buffer, b: buffer, u: new Uint8Array([1]) })) as {
++      a: Buffer;
++      b: Buffer;
++      u: Uint8Array;
++    };
++    expect(Buffer.isBuffer(decoded.a)).toBe(true);
++    expect(decoded.b).toBe(decoded.a);
++    expect(Buffer.isBuffer(decoded.u)).toBe(false);
++    expect(decoded.u).toBeInstanceOf(Uint8Array);
++    expect(deserializeV8(serialize(new Int16Array([-2, 3])))).toEqual(new Int16Array([-2, 3]));
++    const original: Record<string, unknown> = {};
++    original.self = original;
++    const cyclic = deserializeV8(serialize(original)) as { self: unknown };
++    expect(cyclic.self).toBe(cyclic);
++  });
++
++  it("does not share memory with the input bytes", () => {
++    const bytes = serialize(Buffer.from([1, 2, 3]));
++    const decoded = deserializeV8(bytes) as Buffer;
++    bytes.fill(0);
++    expect([...decoded]).toEqual([1, 2, 3]);
++  });
++
++  it("rejects values outside the subset when encoding", () => {
++    for (const value of [
++      () => 1,
++      Symbol("s"),
++      10n,
++      new Date(0),
++      /re/,
++      new Error("e"),
++      new ArrayBuffer(1),
++      new DataView(new ArrayBuffer(1)),
++      new BigInt64Array(1),
++      Promise.resolve(),
++      JSON.parse('{"__proto__": 1}'),
++    ]) {
++      expect(() => serializeV8(value)).toThrow(V8CodecError);
++    }
++    let deep: unknown = 0;
++    for (let i = 0; i < 300; i++) deep = [deep];
++    expect(() => serializeV8(deep)).toThrow(V8CodecError);
++  });
++
++  it("rejects node:v8 output outside the subset when decoding", () => {
++    for (const value of [
++      new Date(0),
++      10n,
++      /re/,
++      new Error("e"),
++      new ArrayBuffer(1),
++      new DataView(new ArrayBuffer(1)),
++      new BigInt64Array(1),
++      holeyArray(),
++      Object.assign([1], { extra: true }),
++      new Number(1),
++      JSON.parse('{"__proto__": 1}'),
++    ]) {
++      expect(() => deserializeV8(serialize(value))).toThrow(V8CodecError);
++    }
++    let deep: unknown = 0;
++    for (let i = 0; i < 300; i++) deep = [deep];
++    expect(() => deserializeV8(serialize(deep))).toThrow(V8CodecError);
++  });
++
++  it("rejects every truncation of a valid payload", () => {
++    for (const frame of representativeFrames()) {
++      const bytes = serialize(frame);
++      for (let length = 0; length < bytes.length; length++) {
++        expect(() => deserializeV8(bytes.subarray(0, length))).toThrow(V8CodecError);
++      }
++    }
++  });
++
++  it("rejects malformed headers, lengths, counts and references", () => {
++    const cases = [
++      "", // empty
++      "0f49", // no version tag
++      "ff1049", // newer format version
++      "ff0c5f", // older format version
++      "ff0f", // header only
++      "ff0f5f5f", // trailing bytes
++      "ff0f49ffffffffff01", // varint over 32 bits
++      "ff0f22ffffffff0f", // string length past the end
++      "ff0f6303616263", // odd two-byte length
++      "ff0f41ffffffff0f", // array length past the end
++      "ff0f4102490224000049", // array length mismatch at the end
++      "ff0f6f22016149027b05", // object property count mismatch
++      "ff0f6f6f7b007b01", // object key that is an object
++      "ff0f3b49023a03", // map entry count mismatch
++      "ff0f5e00", // reference before any object
++      "ff0f6f2201615e057b01", // reference to an unknown id
++      "ff0f5c0b0101", // unsupported host view type
++      "ff0f5c030301ffff", // Int16Array with an odd byte length
++      "ff0f5c0105ff", // host view length past the end
++      "ff0f44", // Date tag
++      "ff0f3f0049", // legacy object count verification tag
++      "ff0f2d", // array hole
++      "ff0f00000000", // padding only
++    ];
++    for (const hex of cases) {
++      expect(() => deserializeV8(Buffer.from(hex, "hex")), hex).toThrow(V8CodecError);
++    }
++  });
++
++  it("rejects random corruptions without hanging or misreading them as other errors", () => {
++    const random = createRandom(99);
++    for (const frame of representativeFrames()) {
++      const valid = serialize(frame);
++      for (let trial = 0; trial < 200; trial++) {
++        const bytes = Buffer.from(valid);
++        const flips = 1 + Math.floor(random() * 3);
++        for (let i = 0; i < flips; i++) {
++          bytes[Math.floor(random() * bytes.length)] = Math.floor(random() * 256);
++        }
++        try {
++          deserializeV8(bytes);
++        } catch (error) {
++          expect(error).toBeInstanceOf(V8CodecError);
++        }
++      }
++    }
++  });
++});
+diff --git a/packages/server/src/terminal/terminal-worker-v8-codec.ts b/packages/server/src/terminal/terminal-worker-v8-codec.ts
+new file mode 100644
+index 0000000..fc3d82a
+--- /dev/null
++++ b/packages/server/src/terminal/terminal-worker-v8-codec.ts
+@@ -0,0 +1,604 @@
++// The subset of the V8 structured-clone wire format that `v8.serialize` (Node's
++// DefaultSerializer) writes for terminal worker frames, used by Porffor builds to preserve
++// compatibility with existing Node terminal workers (docs/terminal-worker.md).
++//
++// Supported: undefined, null, booleans, numbers, strings, plain objects, arrays without holes,
++// Map, Set, Buffer and the typed arrays Int8 through Float64 (Node's host-object encoding), and
++// repeated or cyclic references to them. Decoding rejects every other tag, arrays with holes and
++// named properties on arrays. Encoding always writes the dense array form, holes as undefined,
++// ignores named properties on arrays and rejects values V8 encodes specially (Date,
++// RegExp, Error, ArrayBuffer, DataView, BigInt) or refuses (functions, symbols, promises).
++//
++// V8 picks one-byte or two-byte strings and Smi or double numbers by internal representation,
++// not by content, so equal values can serialize to different bytes. This encoder writes a string
++// as one-byte when every code unit is at most 0xFF and a number as Smi when it is an int32 other
++// than -0; the decoder reads every form.
++
++/** Format version written in the header; versions 13 to 15 encode this subset identically. */
++const WIRE_FORMAT_VERSION = 15;
++const MIN_READABLE_VERSION = 13;
++const MAX_NESTING_DEPTH = 256;
++const INITIAL_WRITE_CAPACITY = 256;
++const MAX_UINT32 = 0xffffffff;
++const MAX_ARRAY_INDEX = MAX_UINT32 - 1;
++const MAX_INT32 = 0x7fffffff;
++const MIN_INT32 = -0x80000000;
++const MAX_ONE_BYTE_CODE_UNIT = 0xff;
++const MAX_VARINT32_BYTES = 5;
++const DOUBLE_BYTES = 8;
++
++const Tag = {
++  version: 0xff,
++  padding: 0x00,
++  undefined: 0x5f, // _
++  null: 0x30, // 0
++  true: 0x54, // T
++  false: 0x46, // F
++  int32: 0x49, // I
++  double: 0x4e, // N
++  oneByteString: 0x22, // "
++  twoByteString: 0x63, // c
++  utf8String: 0x53, // S
++  objectReference: 0x5e, // ^
++  beginObject: 0x6f, // o
++  endObject: 0x7b, // {
++  beginDenseArray: 0x41, // A
++  endDenseArray: 0x24, // $
++  beginSparseArray: 0x61, // a
++  endSparseArray: 0x40, // @
++  beginMap: 0x3b, // ;
++  endMap: 0x3a, // :
++  beginSet: 0x27, // '
++  endSet: 0x2c, // ,
++  hostObject: 0x5c, // \
++} as const;
++
++// Node's index for each ArrayBufferView constructor in its host-object encoding
++// (lib/v8.js arrayBufferViewTypeToIndex). 9 is DataView, 11 and up are BigInt64Array,
++// BigUint64Array and Float16Array, all outside this subset.
++const HostView = {
++  int8: 0,
++  uint8: 1,
++  uint8Clamped: 2,
++  int16: 3,
++  uint16: 4,
++  int32: 5,
++  uint32: 6,
++  float32: 7,
++  float64: 8,
++  buffer: 10,
++} as const;
++
++type SupportedView =
++  | Buffer
++  | Uint8Array
++  | Int8Array
++  | Uint8ClampedArray
++  | Int16Array
++  | Uint16Array
++  | Int32Array
++  | Uint32Array
++  | Float32Array
++  | Float64Array;
++
++export class V8CodecError extends Error {
++  constructor(message: string) {
++    super(message);
++    this.name = "V8CodecError";
++  }
++}
++
++function hexTag(tag: number): string {
++  return `0x${tag.toString(16).padStart(2, "0")}`;
++}
++
++function isInt32(value: number): boolean {
++  return (
++    Number.isInteger(value) &&
++    value >= MIN_INT32 &&
++    value <= MAX_INT32 &&
++    !(value === 0 && 1 / value < 0)
++  );
++}
++
++/** V8 writes array-index keys ("0" to "4294967294" in canonical form) as numbers. */
++function arrayIndexKey(key: string): number | null {
++  if (key.length === 0 || key.length > 10) return null;
++  if (key.length > 1 && key.charCodeAt(0) === 0x30) return null;
++  for (let i = 0; i < key.length; i++) {
++    const code = key.charCodeAt(i);
++    if (code < 0x30 || code > 0x39) return null;
++  }
++  const index = Number(key);
++  return index <= MAX_ARRAY_INDEX ? index : null;
++}
++
++function varintLength(value: number): number {
++  let bytes = 1;
++  for (let rest = value; rest >= 0x80; rest = Math.floor(rest / 0x80)) bytes++;
++  return bytes;
++}
++
++function isOneByte(value: string): boolean {
++  for (let i = 0; i < value.length; i++) {
++    if (value.charCodeAt(i) > MAX_ONE_BYTE_CODE_UNIT) return false;
++  }
++  return true;
++}
++
++function hostViewIndex(view: ArrayBufferView): number {
++  if (Buffer.isBuffer(view)) return HostView.buffer;
++  if (view instanceof Uint8Array) return HostView.uint8;
++  if (view instanceof Int8Array) return HostView.int8;
++  if (view instanceof Uint8ClampedArray) return HostView.uint8Clamped;
++  if (view instanceof Int16Array) return HostView.int16;
++  if (view instanceof Uint16Array) return HostView.uint16;
++  if (view instanceof Int32Array) return HostView.int32;
++  if (view instanceof Uint32Array) return HostView.uint32;
++  if (view instanceof Float32Array) return HostView.float32;
++  if (view instanceof Float64Array) return HostView.float64;
++  throw new V8CodecError("Cannot serialize this ArrayBufferView type");
++}
++
++class Writer {
++  private bytes: Buffer = Buffer.alloc(INITIAL_WRITE_CAPACITY);
++  private length = 0;
++  private readonly ids = new Map<object, number>();
++
++  finish(): Buffer {
++    return this.bytes.subarray(0, this.length);
++  }
++
++  private reserve(count: number): void {
++    const needed = this.length + count;
++    if (needed <= this.bytes.length) return;
++    let capacity = this.bytes.length * 2;
++    while (capacity < needed) capacity *= 2;
++    const grown = Buffer.alloc(capacity);
++    this.bytes.copy(grown, 0, 0, this.length);
++    this.bytes = grown;
++  }
++
++  writeByte(byte: number): void {
++    this.reserve(1);
++    this.bytes[this.length++] = byte;
++  }
++
++  writeVarint(value: number): void {
++    let rest = value;
++    while (rest >= 0x80) {
++      this.writeByte((rest % 0x80) | 0x80);
++      rest = Math.floor(rest / 0x80);
++    }
++    this.writeByte(rest);
++  }
++
++  writeDouble(value: number): void {
++    this.reserve(DOUBLE_BYTES);
++    this.bytes.writeDoubleLE(value, this.length);
++    this.length += DOUBLE_BYTES;
++  }
++
++  writeRaw(source: Uint8Array): void {
++    this.reserve(source.length);
++    this.bytes.set(source, this.length);
++    this.length += source.length;
++  }
++
++  writeNumber(value: number): void {
++    if (isInt32(value)) {
++      this.writeByte(Tag.int32);
++      // ZigZag: 0, -1, 1, -2 ... map to 0, 1, 2, 3 ...
++      this.writeVarint(((value << 1) ^ (value >> 31)) >>> 0);
++      return;
++    }
++    this.writeByte(Tag.double);
++    this.writeDouble(value);
++  }
++
++  writeString(value: string): void {
++    if (isOneByte(value)) {
++      this.writeByte(Tag.oneByteString);
++      this.writeVarint(value.length);
++      this.reserve(value.length);
++      this.length += this.bytes.write(value, this.length, "latin1");
++      return;
++    }
++    const byteLength = value.length * 2;
++    // V8 aligns two-byte string data to an even offset with a padding tag before the string.
++    if ((this.length + 1 + varintLength(byteLength)) % 2 === 1) this.writeByte(Tag.padding);
++    this.writeByte(Tag.twoByteString);
++    this.writeVarint(byteLength);
++    this.reserve(byteLength);
++    for (let i = 0; i < value.length; i++) {
++      this.bytes.writeUInt16LE(value.charCodeAt(i), this.length);
++      this.length += 2;
++    }
++  }
++
++  writeValue(value: unknown, depth: number): void {
++    if (value === undefined) return this.writeByte(Tag.undefined);
++    if (value === null) return this.writeByte(Tag.null);
++    if (value === true) return this.writeByte(Tag.true);
++    if (value === false) return this.writeByte(Tag.false);
++    if (typeof value === "number") return this.writeNumber(value);
++    if (typeof value === "string") return this.writeString(value);
++    if (typeof value !== "object") {
++      throw new V8CodecError(`Cannot serialize a value of type ${typeof value}`);
++    }
++    this.writeReceiver(value, depth);
++  }
++
++  private writeReceiver(value: object, depth: number): void {
++    if (
++      value instanceof Date ||
++      value instanceof RegExp ||
++      value instanceof Error ||
++      value instanceof ArrayBuffer ||
++      value instanceof DataView ||
++      value instanceof Promise
++    ) {
++      throw new V8CodecError("Cannot serialize this object type");
++    }
++    const id = this.ids.get(value);
++    if (id !== undefined) {
++      this.writeByte(Tag.objectReference);
++      this.writeVarint(id);
++      return;
++    }
++    if (depth >= MAX_NESTING_DEPTH) {
++      throw new V8CodecError(`Cannot serialize values nested deeper than ${MAX_NESTING_DEPTH}`);
++    }
++    this.ids.set(value, this.ids.size);
++    if (ArrayBuffer.isView(value)) return this.writeHostView(value);
++    if (Array.isArray(value)) return this.writeArray(value as unknown[], depth + 1);
++    if (value instanceof Map) return this.writeMap(value as Map<unknown, unknown>, depth + 1);
++    if (value instanceof Set) return this.writeSet(value as Set<unknown>, depth + 1);
++    this.writeObject(value as Record<string, unknown>, depth + 1);
++  }
++
++  private writeHostView(view: ArrayBufferView): void {
++    this.writeByte(Tag.hostObject);
++    this.writeVarint(hostViewIndex(view));
++    this.writeVarint(view.byteLength);
++    this.writeRaw(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
++  }
++
++  private writeArray(value: unknown[], depth: number): void {
++    this.writeByte(Tag.beginDenseArray);
++    this.writeVarint(value.length);
++    for (let i = 0; i < value.length; i++) this.writeValue(value[i], depth);
++    this.writeByte(Tag.endDenseArray);
++    this.writeVarint(0);
++    this.writeVarint(value.length);
++  }
++
++  private writeMap(value: Map<unknown, unknown>, depth: number): void {
++    this.writeByte(Tag.beginMap);
++    for (const [key, entry] of value) {
++      this.writeValue(key, depth);
++      this.writeValue(entry, depth);
++    }
++    this.writeByte(Tag.endMap);
++    this.writeVarint(value.size * 2);
++  }
++
++  private writeSet(value: Set<unknown>, depth: number): void {
++    this.writeByte(Tag.beginSet);
++    for (const entry of value) this.writeValue(entry, depth);
++    this.writeByte(Tag.endSet);
++    this.writeVarint(value.size);
++  }
++
++  private writeObject(value: Record<string, unknown>, depth: number): void {
++    this.writeByte(Tag.beginObject);
++    const keys = Object.keys(value);
++    for (const key of keys) {
++      if (key === "__proto__") throw new V8CodecError('Cannot serialize a "__proto__" key');
++      const index = arrayIndexKey(key);
++      if (index === null) this.writeString(key);
++      else this.writeNumber(index);
++      this.writeValue(value[key], depth);
++    }
++    this.writeByte(Tag.endObject);
++    this.writeVarint(keys.length);
++  }
++}
++
++/** Serializes `value` to the bytes `v8.serialize` writes for it, within the supported subset. */
++export function serializeV8(value: unknown): Buffer {
++  const writer = new Writer();
++  writer.writeByte(Tag.version);
++  writer.writeVarint(WIRE_FORMAT_VERSION);
++  writer.writeValue(value, 0);
++  return writer.finish();
++}
++
++class Reader {
++  private position = 0;
++  // Every object, array, Map, Set and host view gets the next id when its tag is read.
++  private readonly objects: unknown[] = [];
++
++  private readonly bytes: Buffer;
++
++  // No parameter property: the terminal worker runs this file under Node's type stripping.
++  constructor(bytes: Buffer) {
++    this.bytes = bytes;
++  }
++
++  atEnd(): boolean {
++    return this.position === this.bytes.length;
++  }
++
++  // A value-returning path ends in `throw this.codecError(...)`, never `return this.fail(...)`:
++  // the native CLI compiles this module from its dist JS, where `fail` has no `never` type, and
++  // a release build of a return that holds it stops with an internal SC3004 (scriptc#3584).
++  private codecError(message: string): V8CodecError {
++    return new V8CodecError(`Invalid V8 serialized data at byte ${this.position}: ${message}`);
++  }
++
++  private fail(message: string): never {
++    throw this.codecError(message);
++  }
++
++  private remaining(): number {
++    return this.bytes.length - this.position;
++  }
++
++  readByte(): number {
++    if (this.position >= this.bytes.length) this.fail("unexpected end of data");
++    return this.bytes[this.position++]!;
++  }
++
++  /** The next tag, skipping V8's alignment padding, without consuming it. */
++  private peekTag(): number {
++    while (this.position < this.bytes.length && this.bytes[this.position] === Tag.padding) {
++      this.position++;
++    }
++    if (this.position >= this.bytes.length) this.fail("unexpected end of data");
++    return this.bytes[this.position]!;
++  }
++
++  readVarint(): number {
++    let result = 0;
++    let scale = 1;
++    for (let i = 0; i < MAX_VARINT32_BYTES; i++) {
++      const byte = this.readByte();
++      result += (byte & 0x7f) * scale;
++      if (byte < 0x80) {
++        if (result > MAX_UINT32) this.fail("varint exceeds 32 bits");
++        return result;
++      }
++      scale *= 0x80;
++    }
++    throw this.codecError("varint exceeds 32 bits");
++  }
++
++  /** A length that must fit in the bytes left, checked before anything is allocated for it. */
++  private readLength(unitBytes: number): number {
++    const length = this.readVarint();
++    if (length * unitBytes > this.remaining()) {
++      this.fail(`length ${length} exceeds the ${this.remaining()} bytes left`);
++    }
++    return length;
++  }
++
++  private readRaw(byteLength: number): Buffer {
++    const start = this.position;
++    this.position += byteLength;
++    return this.bytes.subarray(start, this.position);
++  }
++
++  readHeader(): void {
++    if (this.readByte() !== Tag.version) this.fail("missing version header");
++    const version = this.readVarint();
++    if (version < MIN_READABLE_VERSION || version > WIRE_FORMAT_VERSION) {
++      this.fail(`unsupported format version ${version}`);
++    }
++  }
++
++  readValue(depth: number): unknown {
++    if (depth > MAX_NESTING_DEPTH) this.fail(`values nested deeper than ${MAX_NESTING_DEPTH}`);
++    this.peekTag();
++    const tag = this.readByte();
++    switch (tag) {
++      case Tag.objectReference: {
++        const id = this.readVarint();
++        if (id >= this.objects.length) this.fail(`reference to unknown object ${id}`);
++        return this.objects[id];
++      }
++      case Tag.beginObject:
++        return this.readObject(depth + 1);
++      case Tag.beginDenseArray:
++        return this.readArray(depth + 1);
++      case Tag.beginSparseArray:
++        return this.readSparseArray(depth + 1);
++      case Tag.beginMap:
++        return this.readMap(depth + 1);
++      case Tag.beginSet:
++        return this.readSet(depth + 1);
++      case Tag.hostObject:
++        return this.readHostView();
++      default:
++        return this.readPrimitive(tag);
++    }
++  }
++
++  private readPrimitive(tag: number): unknown {
++    switch (tag) {
++      case Tag.undefined:
++        return undefined;
++      case Tag.null:
++        return null;
++      case Tag.true:
++        return true;
++      case Tag.false:
++        return false;
++      case Tag.int32: {
++        const zigzag = this.readVarint();
++        return zigzag % 2 === 0 ? zigzag / 2 : -(zigzag + 1) / 2;
++      }
++      case Tag.double: {
++        if (this.remaining() < DOUBLE_BYTES) this.fail("unexpected end of data");
++        const value = this.bytes.readDoubleLE(this.position);
++        this.position += DOUBLE_BYTES;
++        return value;
++      }
++      case Tag.oneByteString:
++        return this.readRaw(this.readLength(1)).toString("latin1");
++      case Tag.twoByteString:
++        return this.readTwoByteString();
++      case Tag.utf8String:
++        return this.readRaw(this.readLength(1)).toString("utf8");
++      default:
++        throw this.codecError(`unsupported tag ${hexTag(tag)}`);
++    }
++  }
++
++  private readTwoByteString(): string {
++    const byteLength = this.readLength(1);
++    if (byteLength % 2 !== 0) this.fail("odd two-byte string length");
++    const data = this.readRaw(byteLength);
++    let result = "";
++    // Chunked so the argument list stays small; code units are copied as-is, lone surrogates
++    // included.
++    const chunkUnits = 4096;
++    for (let unit = 0; unit < byteLength / 2; unit += chunkUnits) {
++      const end = Math.min(unit + chunkUnits, byteLength / 2);
++      const codes: number[] = [];
++      for (let i = unit; i < end; i++) codes.push(data.readUInt16LE(i * 2));
++      result += String.fromCharCode(...codes);
++    }
++    return result;
++  }
++
++  private register(value: unknown): void {
++    this.objects.push(value);
++  }
++
++  private readKey(depth: number): string {
++    const key = this.readValue(depth);
++    if (typeof key === "number") return String(key);
++    if (typeof key !== "string") this.fail("object key is not a string or number");
++    if (key === "__proto__") this.fail('unsupported "__proto__" key');
++    return key;
++  }
++
++  private readObject(depth: number): Record<string, unknown> {
++    const object: Record<string, unknown> = {};
++    this.register(object);
++    let count = 0;
++    while (this.peekTag() !== Tag.endObject) {
++      const key = this.readKey(depth);
++      object[key] = this.readValue(depth);
++      count++;
++    }
++    this.readByte();
++    if (this.readVarint() !== count) this.fail("property count mismatch");
++    return object;
++  }
++
++  private readArray(depth: number): unknown[] {
++    const length = this.readLength(1);
++    const array: unknown[] = [];
++    this.register(array);
++    for (let i = 0; i < length; i++) array.push(this.readValue(depth));
++    if (this.peekTag() !== Tag.endDenseArray) this.fail("named properties on arrays");
++    this.readByte();
++    if (this.readVarint() !== 0) this.fail("property count mismatch");
++    if (this.readVarint() !== length) this.fail("array length mismatch");
++    return array;
++  }
++
++  /**
++   * V8 writes holey arrays (`new Array(n)` filled in afterwards) as index/value pairs. Only
++   * arrays whose every index is present, in order, are in the subset: a real hole is rejected.
++   */
++  private readSparseArray(depth: number): unknown[] {
++    const length = this.readVarint();
++    const array: unknown[] = [];
++    this.register(array);
++    while (this.peekTag() !== Tag.endSparseArray) {
++      if (this.readValue(depth) !== array.length) this.fail("array with holes or named properties");
++      array.push(this.readValue(depth));
++    }
++    this.readByte();
++    if (this.readVarint() !== array.length) this.fail("property count mismatch");
++    if (this.readVarint() !== length || length !== array.length) {
++      this.fail("array length mismatch");
++    }
++    return array;
++  }
++
++  private readMap(depth: number): Map<unknown, unknown> {
++    const map = new Map<unknown, unknown>();
++    this.register(map);
++    let count = 0;
++    while (this.peekTag() !== Tag.endMap) {
++      const key = this.readValue(depth);
++      map.set(key, this.readValue(depth));
++      count += 2;
++    }
++    this.readByte();
++    if (this.readVarint() !== count) this.fail("map length mismatch");
++    return map;
++  }
++
++  private readSet(depth: number): Set<unknown> {
++    const set = new Set<unknown>();
++    this.register(set);
++    let count = 0;
++    while (this.peekTag() !== Tag.endSet) {
++      set.add(this.readValue(depth));
++      count++;
++    }
++    this.readByte();
++    if (this.readVarint() !== count) this.fail("set length mismatch");
++    return set;
++  }
++
++  /** Node's DefaultDeserializer host object: view type index, byte length, raw bytes. */
++  private readHostView(): SupportedView {
++    const typeIndex = this.readVarint();
++    const data = this.readRaw(this.readLength(1));
++    const view = this.copyView(typeIndex, data);
++    this.register(view);
++    return view;
++  }
++
++  private copyView(typeIndex: number, data: Buffer): SupportedView {
++    if (typeIndex === HostView.buffer) return Buffer.from(data);
++    if (typeIndex === HostView.uint8) return new Uint8Array(data);
++    if (typeIndex === HostView.int8) return new Int8Array(this.alignedCopy(data, 1));
++    if (typeIndex === HostView.uint8Clamped) {
++      return new Uint8ClampedArray(this.alignedCopy(data, 1));
++    }
++    if (typeIndex === HostView.int16) return new Int16Array(this.alignedCopy(data, 2));
++    if (typeIndex === HostView.uint16) return new Uint16Array(this.alignedCopy(data, 2));
++    if (typeIndex === HostView.int32) return new Int32Array(this.alignedCopy(data, 4));
++    if (typeIndex === HostView.uint32) return new Uint32Array(this.alignedCopy(data, 4));
++    if (typeIndex === HostView.float32) return new Float32Array(this.alignedCopy(data, 4));
++    if (typeIndex === HostView.float64) return new Float64Array(this.alignedCopy(data, 8));
++    throw this.codecError(`unsupported host object type ${typeIndex}`);
++  }
++
++  private alignedCopy(data: Buffer, elementBytes: number): ArrayBuffer {
++    if (data.length % elementBytes !== 0) {
++      this.fail(`host object length ${data.length} is not a multiple of ${elementBytes}`);
++    }
++    const copy = new ArrayBuffer(data.length);
++    new Uint8Array(copy).set(data);
++    return copy;
++  }
++}
++
++/** Reads bytes written by `v8.serialize` (or `serializeV8`) back into a value. */
++export function deserializeV8(bytes: Buffer): unknown {
++  const reader = new Reader(bytes);
++  reader.readHeader();
++  const value = reader.readValue(0);
++  if (!reader.atEnd()) {
++    throw new V8CodecError("Invalid V8 serialized data: trailing bytes after the value");
++  }
++  return value;
++}
 diff --git a/packages/server/src/terminal/terminal.ts b/packages/server/src/terminal/terminal.ts
 index 4c6fdd8..a169d7a 100644
 --- a/packages/server/src/terminal/terminal.ts
 +++ b/packages/server/src/terminal/terminal.ts
 @@ -354,7 +354,9 @@ export async function resolveTerminalSpawnCommand(
  export { resolvePaseoCliBinDir, resolvePaseoCliExecutablePath };
- 
+
  export function resolveZshShellIntegrationDir(): string {
 -  return fileURLToPath(new URL("./shell-integration/zsh", import.meta.url));
 +  return process.versions.v8 === "0.0.0"
 +    ? join(dirname(process.execPath), "shell-integration", "zsh")
 +    : fileURLToPath(new URL("./shell-integration/zsh", import.meta.url));
  }
- 
+
  function resolveZshShellIntegrationRuntimeDir(): string {
 diff --git a/plugins/native-registry.ts b/plugins/native-registry.ts
 new file mode 100644
