@@ -1,0 +1,250 @@
+diff --git a/runtime/node/sources.js b/runtime/node/sources.js
+index ef83c7c..6d32adb 100644
+--- a/runtime/node/sources.js
++++ b/runtime/node/sources.js
+@@ -88,6 +88,7 @@ import tty from './tty.js' with { type: 'text' };
+ import url from './url.js' with { type: 'text' };
+ import util from './util.js' with { type: 'text' };
+ import utilTypes from './util/types.js' with { type: 'text' };
++import sqlite from './sqlite.js' with { type: 'text' };
+ import v8 from './v8.js' with { type: 'text' };
+ import vm from './vm.js' with { type: 'text' };
+ import workerThreads from './worker_threads.js' with { type: 'text' };
+@@ -184,6 +185,7 @@ export default {
+   [root + 'url.js']: url,
+   [root + 'util.js']: util,
+   [root + 'util/types.js']: utilTypes,
++  [root + 'sqlite.js']: sqlite,
+   [root + 'v8.js']: v8,
+   [root + 'vm.js']: vm,
+   [root + 'worker_threads.js']: workerThreads,
+diff --git a/runtime/node/sqlite.js b/runtime/node/sqlite.js
+new file mode 100644
+index 0000000..2b78c53
+--- /dev/null
++++ b/runtime/node/sqlite.js
+@@ -0,0 +1,224 @@
++import { Buffer } from './buffer.js';
++import { dlopen, getRawPointer, getUint64, toBuffer, toString } from './ffi.js';
++import { platform } from './internal/host.js';
++
++const SQLITE_OK = 0, SQLITE_ROW = 100, SQLITE_DONE = 101;
++const SQLITE_INTEGER = 1, SQLITE_FLOAT = 2, SQLITE_TEXT = 3, SQLITE_BLOB = 4;
++const SQLITE_OPEN_READONLY = 1, SQLITE_OPEN_READWRITE = 2, SQLITE_OPEN_CREATE = 4;
++const SQLITE_TRANSIENT = -1n;
++const signature = (returns, ...args) => ({ return: returns, arguments: args });
++let library;
++
++function sqlite() {
++  const filename = platform === 'darwin' ? '/usr/lib/libsqlite3.dylib' : 'libsqlite3.so.0';
++  library ??= dlopen(filename, {
++    sqlite3_open_v2: signature('int32', 'string', 'buffer', 'int32', 'pointer'),
++    sqlite3_close_v2: signature('int32', 'pointer'),
++    sqlite3_errmsg: signature('pointer', 'pointer'),
++    sqlite3_errstr: signature('pointer', 'int32'),
++    sqlite3_busy_timeout: signature('int32', 'pointer', 'int32'),
++    sqlite3_exec: signature('int32', 'pointer', 'string', 'pointer', 'pointer', 'pointer'),
++    sqlite3_get_autocommit: signature('int32', 'pointer'),
++    sqlite3_changes64: signature('int64', 'pointer'),
++    sqlite3_last_insert_rowid: signature('int64', 'pointer'),
++    sqlite3_prepare_v2: signature('int32', 'pointer', 'string', 'int32', 'buffer', 'pointer'),
++    sqlite3_finalize: signature('int32', 'pointer'),
++    sqlite3_bind_parameter_count: signature('int32', 'pointer'),
++    sqlite3_bind_null: signature('int32', 'pointer', 'int32'),
++    sqlite3_bind_int64: signature('int32', 'pointer', 'int32', 'int64'),
++    sqlite3_bind_double: signature('int32', 'pointer', 'int32', 'double'),
++    sqlite3_bind_text: signature('int32', 'pointer', 'int32', 'buffer', 'int32', 'int64'),
++    sqlite3_bind_blob: signature('int32', 'pointer', 'int32', 'buffer', 'int32', 'int64'),
++    sqlite3_step: signature('int32', 'pointer'),
++    sqlite3_column_count: signature('int32', 'pointer'),
++    sqlite3_column_name: signature('pointer', 'pointer', 'int32'),
++    sqlite3_column_type: signature('int32', 'pointer', 'int32'),
++    sqlite3_column_int64: signature('int64', 'pointer', 'int32'),
++    sqlite3_column_double: signature('double', 'pointer', 'int32'),
++    sqlite3_column_text: signature('pointer', 'pointer', 'int32'),
++    sqlite3_column_blob: signature('pointer', 'pointer', 'int32'),
++    sqlite3_column_bytes: signature('int32', 'pointer', 'int32'),
++  });
++  return library.functions;
++}
++
++function check(result, database) {
++  if (result === SQLITE_OK) return;
++  const ffi = sqlite();
++  const message = database ? ffi.sqlite3_errmsg(database) : ffi.sqlite3_errstr(result);
++  throw Object.assign(new Error(toString(message)), { code: 'ERR_SQLITE_ERROR', errcode: result });
++}
++
++function readInteger(value, asBigInt) {
++  if (asBigInt) return value;
++  const number = Number(value);
++  if (!Number.isSafeInteger(number)) throw new RangeError('SQLite integer exceeds the JavaScript safe integer range');
++  return number;
++}
++
++export class DatabaseSync {
++  #handle = 0n;
++  #active = [];
++
++  constructor(path, options = {}) {
++    const ffi = sqlite();
++    const out = new Uint8Array(8);
++    const flags = options.readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
++    const result = ffi.sqlite3_open_v2(path, out, flags, null);
++    const handle = getUint64(getRawPointer(out));
++    try {
++      check(result, handle);
++      check(ffi.sqlite3_busy_timeout(handle, options.timeout ?? 0), handle);
++      if (options.enableForeignKeyConstraints !== false) {
++        check(ffi.sqlite3_exec(handle, 'PRAGMA foreign_keys=ON', null, null, null), handle);
++      }
++      this.#handle = handle;
++    } catch (error) {
++      if (handle) ffi.sqlite3_close_v2(handle);
++      throw error;
++    }
++  }
++
++  get isTransaction() {
++    return this.#handle !== 0n && sqlite().sqlite3_get_autocommit(this.#handle) === 0;
++  }
++
++  exec(sql) {
++    const handle = this.#getHandle();
++    check(sqlite().sqlite3_exec(handle, sql, null, null, null), handle);
++  }
++
++  prepare(sql) {
++    // Native statements are owned by a single execution. Unused JS wrappers
++    // do not retain native resources or require a garbage-collector finalizer.
++    this.#finalize(this.#compile(sql));
++    let asBigInt = false;
++    const database = this;
++    return {
++      setReadBigInts(enabled) { asBigInt = enabled; },
++      get: (...params) => {
++        const rows = database.#iterate(sql, params, asBigInt);
++        const first = rows.next().value;
++        rows.return();
++        return first;
++      },
++      all(...params) { return Array.from(database.#iterate(sql, params, asBigInt)); },
++      iterate(...params) { return database.#iterate(sql, params, asBigInt); },
++      run(...params) {
++        const ffi = sqlite();
++        const handle = database.#getHandle();
++        const rows = database.#iterate(sql, params, asBigInt);
++        for (const row of rows) { void row; }
++        return {
++          changes: readInteger(ffi.sqlite3_changes64(handle), asBigInt),
++          lastInsertRowid: readInteger(ffi.sqlite3_last_insert_rowid(handle), asBigInt),
++        };
++      },
++    };
++  }
++
++  close() {
++    const handle = this.#getHandle();
++    while (this.#active.length) this.#finalize(this.#active[this.#active.length - 1]);
++    check(sqlite().sqlite3_close_v2(handle), handle);
++    this.#handle = 0n;
++  }
++
++  #getHandle() {
++    if (!this.#handle) throw new Error('Database is not open');
++    return this.#handle;
++  }
++
++  #compile(sql) {
++    const handle = this.#getHandle();
++    const out = new Uint8Array(8);
++    check(sqlite().sqlite3_prepare_v2(handle, sql, -1, out, null), handle);
++    const statement = getUint64(getRawPointer(out));
++    if (!statement) throw new Error('SQL did not contain a statement');
++    const cursor = { statement, closed: false };
++    this.#active.push(cursor);
++    return cursor;
++  }
++
++  #finalize(cursor) {
++    if (cursor.closed) return;
++    cursor.closed = true;
++    this.#active.splice(this.#active.indexOf(cursor), 1);
++    sqlite().sqlite3_finalize(cursor.statement);
++  }
++
++  #iterate(sql, params, asBigInt) {
++    const ffi = sqlite();
++    const handle = this.#getHandle();
++    const cursor = this.#compile(sql);
++    const { statement } = cursor;
++    try {
++      const count = ffi.sqlite3_bind_parameter_count(statement);
++      if (params.length > count) throw new RangeError('Too many SQLite bind parameters');
++      for (let index = 0; index < params.length; index++) {
++        check(bind(ffi, statement, index + 1, params[index]), handle);
++      }
++    } catch (error) {
++      this.#finalize(cursor);
++      throw error;
++    }
++    const columns = ffi.sqlite3_column_count(statement);
++    let done = false;
++    const close = () => {
++      if (!done) this.#finalize(cursor);
++      done = true;
++      return { done: true, value: undefined };
++    };
++    return {
++      [Symbol.iterator]() { return this; },
++      return: close,
++      next: () => {
++        if (done || cursor.closed) return close();
++        try {
++          const result = ffi.sqlite3_step(statement);
++          if (result === SQLITE_DONE) return close();
++          if (result !== SQLITE_ROW) check(result, handle);
++          const row = Object.create(null);
++          for (let index = 0; index < columns; index++) {
++            const name = toString(ffi.sqlite3_column_name(statement, index));
++            row[name] = column(ffi, statement, index, asBigInt);
++          }
++          return { done: false, value: row };
++        } catch (error) {
++          close();
++          throw error;
++        }
++      },
++    };
++  }
++}
++
++function bind(ffi, statement, index, value) {
++  if (value === null) return ffi.sqlite3_bind_null(statement, index);
++  if (typeof value === 'bigint' || Number.isSafeInteger(value)) return ffi.sqlite3_bind_int64(statement, index, value);
++  if (typeof value === 'number') return ffi.sqlite3_bind_double(statement, index, value);
++  if (typeof value === 'string') {
++    const bytes = Buffer.from(value, 'utf8');
++    return ffi.sqlite3_bind_text(statement, index, bytes.length ? bytes : Buffer.alloc(1), bytes.length, SQLITE_TRANSIENT);
++  }
++  if (ArrayBuffer.isView(value)) {
++    return ffi.sqlite3_bind_blob(statement, index, value.byteLength ? value : Buffer.alloc(1), value.byteLength, SQLITE_TRANSIENT);
++  }
++  throw new TypeError('Unsupported SQLite bind value');
++}
++
++function column(ffi, statement, index, asBigInt) {
++  switch (ffi.sqlite3_column_type(statement, index)) {
++    case SQLITE_INTEGER: return readInteger(ffi.sqlite3_column_int64(statement, index), asBigInt);
++    case SQLITE_FLOAT: return ffi.sqlite3_column_double(statement, index);
++    case SQLITE_TEXT: return toString(ffi.sqlite3_column_text(statement, index));
++    case SQLITE_BLOB: {
++      const pointer = ffi.sqlite3_column_blob(statement, index);
++      const length = ffi.sqlite3_column_bytes(statement, index);
++      return length ? new Uint8Array(toBuffer(pointer, length)) : new Uint8Array(0);
++    }
++    default: return null;
++  }
++}
++
++export default { DatabaseSync };

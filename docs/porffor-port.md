@@ -57,6 +57,11 @@ beside the daemon. To package a local browser build, run Paseo's
 `npm run build:daemon-web-ui` and set `PORFFOR_WEB_UI_DIR` to the resulting
 `packages/server/dist/server/web-ui` directory.
 
+Porffor's synchronous `node:sqlite` binding uses the system SQLite library
+(`libsqlite3.so.0` on Linux). `make porffor-sqlite-check` verifies bindings,
+transactions, iteration, and persistent read-only reopen. The native Paseo
+database layer also passed a real migration, write, close, and reopen.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and

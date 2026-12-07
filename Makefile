@@ -261,7 +261,13 @@ PORFFOR_DAEMON_TEST_FLAGS ?= --terminal-restart
 PORFFOR_TEST_SPEECH_WORKER ?= $(BUILD_DIR)/porffor/paseo-speech-worker
 PYTHON ?= python3
 
-.PHONY: porffor-parity-check porffor-cli-suite
+.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check
+porffor-sqlite-check:
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-sqlite-check.mjs" -o "$(BUILD_DIR)/porffor/sqlite-check"
+	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	  PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/sqlite-check" "$$dir/database.db"
+
 porffor-parity-check:
 	@test -x "$(PORFFOR_TEST_CLI)"
 	cd "$(PASEO)" && $(NPM) run build --workspace=@getpaseo/cli

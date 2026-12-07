@@ -1956,14 +1956,56 @@ index 0000000..ef97932
 +  "zai-usage-source": plugin19,
 +};
 diff --git a/packages/cli/tests/run-all.ts b/packages/cli/tests/run-all.ts
-index 7303f54..71821ac 100644
+index 7303f54..2302977 100644
 --- a/packages/cli/tests/run-all.ts
 +++ b/packages/cli/tests/run-all.ts
-@@ -209,6 +209,7 @@ async function runSingleTest(testFile: string): Promise<TestOutcome> {
+@@ -10,7 +10,7 @@
+
+ import { spawn } from "child_process";
+ import { $ } from "zx";
+-import { mkdtemp, readdir, rm, writeFile } from "fs/promises";
++import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "fs/promises";
+ import { tmpdir } from "os";
+ import { join, dirname, delimiter } from "path";
+ import { fileURLToPath } from "url";
+@@ -22,6 +22,7 @@ const repoRoot = join(__dirname, "..", "..", "..");
+ // packages live in the root. Prepend it so `npx paseo` resolves locally.
+ const rootNodeModulesBin = join(repoRoot, "node_modules", ".bin");
+ const args = process.argv.slice(2);
++const testCli = process.env.PASEO_TEST_CLI;
+ const testEnvDefaults = {
+   PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD: process.env.PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD ?? "0",
+   PASEO_DICTATION_ENABLED: process.env.PASEO_DICTATION_ENABLED ?? "0",
+@@ -199,16 +200,30 @@ async function runSingleTest(testFile: string): Promise<TestOutcome> {
+   const osHome = await mkdtemp(join(tmpdir(), "paseo-cli-test-os-home-"));
+
+   try {
++    const bin = join(osHome, "bin");
++    if (testCli) {
++      await mkdir(bin);
++      await symlink(testCli, join(bin, "paseo"));
++      // The shell tests use both forms. Keep npm available for other commands.
++      await writeFile(
++        join(bin, "npx"),
++        '#!/bin/sh\nif [ "$1" = paseo ]; then shift; exec paseo "$@"; fi\nPATH=${PATH#*:} exec npx "$@"\n',
++        { mode: 0o700 },
++      );
++    }
+     return await new Promise<TestOutcome>((resolve) => {
+-      const proc = spawn("npx", ["tsx", testPath], {
++      const proc = spawn(process.execPath, ["--import", "tsx", testPath], {
+         env: {
+           ...Object.fromEntries(
+             Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_")),
+           ),
+           HOME: osHome,
            USERPROFILE: osHome,
-           PATH: [rootNodeModulesBin, process.env.PATH].filter(Boolean).join(delimiter),
+-          PATH: [rootNodeModulesBin, process.env.PATH].filter(Boolean).join(delimiter),
++          PATH: [testCli ? bin : undefined, rootNodeModulesBin, process.env.PATH]
++            .filter(Boolean)
++            .join(delimiter),
            npm_config_cache: npmCache,
-+          ...(process.env.PASEO_TEST_CLI ? { PASEO_TEST_CLI: process.env.PASEO_TEST_CLI } : {}),
++          ...(testCli ? { PASEO_TEST_CLI: testCli } : {}),
            PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD: testEnvDefaults.PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD,
            PASEO_DICTATION_ENABLED: testEnvDefaults.PASEO_DICTATION_ENABLED,
            PASEO_VOICE_MODE_ENABLED: testEnvDefaults.PASEO_VOICE_MODE_ENABLED,
@@ -1992,3 +2034,16 @@ index afac330..d0d6daa 100644
    applySherpaLoaderEnv(env);
    return fork(fileURLToPath(resolveWorkerUrl()), [], {
      env,
+diff --git a/packages/server/src/server/database/internal/daemon-database.ts b/packages/server/src/server/database/internal/daemon-database.ts
+index 0bd0532..afeb542 100644
+--- a/packages/server/src/server/database/internal/daemon-database.ts
++++ b/packages/server/src/server/database/internal/daemon-database.ts
+@@ -207,7 +207,7 @@ function loadSqlite(): typeof import("node:sqlite") {
+   // CLI commands import this package without opening a database.
+   // Node before 20.16 has no getBuiltinModule; the engines field does not stop a global install.
+   const sqlite =
+-    typeof process.getBuiltinModule === "function"
++    process.versions.v8 === "0.0.0" || typeof process.getBuiltinModule === "function"
+       ? process.getBuiltinModule("node:sqlite")
+       : undefined;
+   if (!sqlite) {
