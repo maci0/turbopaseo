@@ -1,0 +1,114 @@
+name: Porffor release
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/porffor-release.yml'
+      - '.gitmodules'
+      - 'Makefile'
+      - 'native/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'tp/**'
+      - 'work/paseo'
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: porffor-release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Build and verify Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PORFFOR_REVISION: 09fd45a0898e845950c883cbe124c1d7b883f96e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.3'
+          cache: npm
+          cache-dependency-path: work/paseo/package-lock.json
+      - name: Check release version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p 'require("./work/paseo/packages/server/package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libuv1-dev libssl-dev \
+            libbrotli-dev libzstd-dev zlib1g-dev libsqlite3-0
+      - name: Prepare pinned Porffor compiler
+        run: |
+          compiler="$RUNNER_TEMP/porffor"
+          git init "$compiler"
+          git -C "$compiler" fetch --depth=1 https://github.com/CanadaHonk/porffor.git "$PORFFOR_REVISION"
+          git -C "$compiler" checkout --detach FETCH_HEAD
+          for patch in "$GITHUB_WORKSPACE"/patches/porffor/*.patch; do
+            git -C "$compiler" apply --check "$patch"
+            git -C "$compiler" apply "$patch"
+          done
+          (cd "$compiler" && node --experimental-import-text compiler/precompile.js)
+          printf 'PORF=node --max-old-space-size=8192 --experimental-import-text %s/runtime/index.js\n' "$compiler" >> "$GITHUB_ENV"
+      - name: Build release assets
+        run: |
+          make porffor-deps
+          make dist
+      - name: Verify the installed archive
+        run: |
+          cd dist
+          version=$(node -p 'require("../work/paseo/packages/server/package.json").version')
+          archive="paseo-$version-porffor-linux-x64.tar.gz"
+          sha256sum --check "$archive.sha256" tp-linux-x64.sha256
+          prefix="$RUNNER_TEMP/installed"
+          PATH=/usr/bin:/bin TP_PREFIX="$prefix" ./tp-linux-x64 install "$archive"
+          test "$(PATH=/usr/bin:/bin "$prefix/bin/paseo" --version)" = "$version"
+          cd ..
+          candidate=$(readlink -f "$prefix/bin/paseo")
+          make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
+            PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"
+          make porffor-speech-check PORFFOR_TEST_SPEECH_WORKER="$(dirname "$candidate")/paseo-speech-worker"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: porffor-linux-x64
+          path: |
+            dist/paseo-*-porffor-linux-x64.tar.gz
+            dist/paseo-*-porffor-linux-x64.tar.gz.sha256
+            dist/tp-linux-x64
+            dist/tp-linux-x64.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: porffor-linux-x64
+          path: release
+      - name: Publish verified assets
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="paseo-${GITHUB_REF_NAME#v}-porffor-linux-x64.tar.gz"
+          sha256sum --check "$archive.sha256" tp-linux-x64.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "$archive" "$archive.sha256" tp-linux-x64 tp-linux-x64.sha256
