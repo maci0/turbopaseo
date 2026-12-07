@@ -1,0 +1,39 @@
+diff --git a/runtime/node/crypto.js b/runtime/node/crypto.js
+index db01f56..398d0b3 100644
+--- a/runtime/node/crypto.js
++++ b/runtime/node/crypto.js
+@@ -212,7 +212,14 @@ const hashUpdate = (ctx, data) => {
+
+ const hashCopy = ctx => {
+   let out = 0;
+-  Porffor.c`out = (f64)(u64)EVP_MD_CTX_dup((EVP_MD_CTX*)(u64)porf_jv_val(ctx));`;
++  Porffor.c`{
++  EVP_MD_CTX *copy = EVP_MD_CTX_new();
++  if (copy && EVP_MD_CTX_copy_ex(copy, (EVP_MD_CTX*)(u64)porf_jv_val(ctx)) == 1) {
++    out = (f64)(u64)copy;
++  } else {
++    EVP_MD_CTX_free(copy);
++  }
++}`;
+   return out;
+ };
+
+diff --git a/runtime/node/internal/uv.js b/runtime/node/internal/uv.js
+index 5f41544..8435c90 100644
+--- a/runtime/node/internal/uv.js
++++ b/runtime/node/internal/uv.js
+@@ -409,7 +409,13 @@ export const tcpBind = (handle, host, port, flags) => {
+   struct sockaddr_storage addr;
+   const i32 f = (i32)porf_jv_val(flags);
+   err = porf_uv_sockaddr(host, porf_jv_val(port), &addr);
+-  if (err == 0) err = uv_tcp_bind(&PORF_UV_H(handle)->h.tcp, (struct sockaddr*)&addr, (f & 1 ? UV_TCP_IPV6ONLY : 0) | (f & 2 ? UV_TCP_REUSEPORT : 0));
++  unsigned bind_flags = f & 1 ? UV_TCP_IPV6ONLY : 0;
++#if UV_VERSION_HEX >= 0x013100
++  if (f & 2) bind_flags |= UV_TCP_REUSEPORT;
++#else
++  if (err == 0 && (f & 2)) err = UV_ENOTSUP;
++#endif
++  if (err == 0) err = uv_tcp_bind(&PORF_UV_H(handle)->h.tcp, (struct sockaddr*)&addr, bind_flags);
+ }`;
+   return err;
+ };
