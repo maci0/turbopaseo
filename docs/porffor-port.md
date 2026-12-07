@@ -138,3 +138,10 @@ regex source fix. The standalone native LinkifyIt reproducer and a
 Unicode regex round trip passed with regenerated builtins. The full worker
 with both changes and the native terminal launcher still needs a complete
 startup run.
+
+The Porffor launcher now stages a versioned copy of the terminal executable,
+PTY library and shell integration under the Paseo home. It reuses the same
+atomic copy and pruning logic as the Node worker. The eight runtime copy
+tests passed with the standard build umask. The real native terminal wire
+check also passed from a staged copy after its original distribution was
+moved aside.
