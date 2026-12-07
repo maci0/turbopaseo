@@ -94,3 +94,9 @@ supervisor, and the supervisor spawned the real worker. The worker exited
 with status 1 before readiness because its computed `require("undici")`
 targets an unlinked package. The complete suite remains blocked on daemon
 startup.
+
+A static Undici probe initialized Porffor's built-in compatibility module,
+whose dispatcher stores options without applying them to fetch. Importing
+the actual Undici package by its entry path compiled and linked, then
+failed at runtime with `ReferenceError: MessagePort is not defined`. The
+proxy behavior remains part of the parity gate.
