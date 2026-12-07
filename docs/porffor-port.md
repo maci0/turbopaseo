@@ -39,8 +39,9 @@ any case differs.
 | CLI startup and discovery | Native binary passed Paseo's foundation test and matched the recorded version, help, daemon help and unknown-command cases. |
 | Local config and daemon absence | Native binary matched the recorded daemon status and config set, get and unset cases, including config writes. |
 | Installer | Native `tp` passed an isolated local archive install, status, launch and removal check. |
-| Daemon lifecycle | The default-built native CLI launched the native supervisor, which accepted readiness from a sibling worker fixture. The real worker linked and started as a child process, then exited before readiness while loading Undici. Startup, restart and stop still need to pass against the real worker. |
-| Terminals, providers, plugins, relay and other Paseo surfaces | Native parity is still open. |
+| Daemon lifecycle | The native CLI and supervisor started the real worker, served status and listing requests, restarted the worker and shut down cleanly. A rebuilt CLI and a worker selectively relinked with the bcrypt fix also passed upstream password-protected status. |
+| Terminals and built-in plugins | The terminal retained real shell output across a daemon worker restart. All 13 built-in plugins loaded during the installed daemon check. |
+| Provider execution, external plugins, relay and speech | Native parity remains open. |
 
 Extend the recordings as native components become usable. Record the CLI
 results, protocol responses and persisted state from isolated daemon sessions.
@@ -242,5 +243,9 @@ embedded NUL, plus asynchronous verification of a generated hash.
 The selective daemon relink successfully authenticated the password
 and processed hello just after the CLI's 1.5-second handshake deadline.
 The Porffor status command now allows five seconds for a password
-handshake and keeps the 1.5-second status RPC deadline. The full native
-CLI rebuild and authenticated upstream case are still pending.
+handshake and keeps the 1.5-second status RPC deadline. The
+rebuilt native CLI passed the upstream password-protected status case
+with a worker selectively relinked with the native bcrypt function.
+The same worker accepted a correct password and rejected an incorrect
+password through a native agent-list request. The pinned TypeScript
+compiler passed both server and CLI typechecks.
