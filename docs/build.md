@@ -41,7 +41,7 @@ A failure stops before any binary is written. Diagnostics name a file, a line, a
 
 ## What compiled
 
-The CLI compiles, links and runs; the status table in the [README](../README.md#status) lists what is verified. `make OPTIMIZATION=dev` is the fast loop (about 2 min 15 s here).
+The CLI compiles, links and runs; the [historical status table](scriptc-history.md) lists what is verified. `make OPTIMIZATION=dev` is the fast loop (about 2 min 15 s here).
 
 To check only whether scriptc's frontend accepts a program, without LLVM:
 
