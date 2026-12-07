@@ -5,7 +5,9 @@ the Linux x64 archive and installer from the pinned Paseo and Porffor sources.
 It applies the compiler patches, builds the native programs, verifies the
 checksums, installs the archive with `tp`, and checks the installed daemon, browser
 assets, and speech worker. Pull requests that touch the native build run the same checks.
-Use the workflow's manual trigger to verify a candidate without publishing.
+Use the manual trigger to verify a candidate. Enable `compare_performance` to
+measure the installed archive and npm Paseo on the same runner with the same web
+assets. The workflow saves JSON results and a job summary.
 
 Push a tag matching the pinned Paseo version, such as `v0.20.0`, to publish.
 GitHub creates the release only after verification succeeds and attaches the

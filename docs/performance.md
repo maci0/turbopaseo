@@ -62,11 +62,13 @@ native archive comparison.
 | Rank the first page of one million conversations, CPU | 2,066 ms | 568 ms |
 | Rank one million conversations with a cursor, CPU | 940 ms | 571 ms |
 | Wrap backward across one million Chat Find hits, requests | 4,999 | 245 |
+| Focus history across one million tabs, wall | 11.31 ms | 0.0035 ms |
 
 The Chat Find fixture had no request latency. Its optimized path took 621 ms
 wall time versus 576 ms. Streaming 100,000 worktrees used 176,000 KiB peak RSS
 and 525 ms CPU, versus 190,000 KiB and 360 ms CPU when buffered. A selected
-patch among 10,000 Git paths opened in 111 ms wall time.
+patch among 10,000 Git paths opened in 111 ms wall time. The focus fixture
+compares copied membership with reused membership.
 
 ## Historical Scriptc measurements
 
