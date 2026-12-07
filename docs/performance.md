@@ -70,6 +70,11 @@ and 525 ms CPU, versus 190,000 KiB and 360 ms CPU when buffered. A selected
 patch among 10,000 Git paths opened in 111 ms wall time. The focus fixture
 compares copied membership with reused membership.
 
+For 1,000 verified daemon-execution lookups over 10,000 SQLite catalog records,
+Porffor used 16.37 s of CPU without the execution index and 110 ms with it.
+Node used 12.17 s and 67 ms. Each value is the median of three runs of the
+same query. The unindexed fixture drops only the execution index.
+
 ## Historical Scriptc measurements
 
 Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).
