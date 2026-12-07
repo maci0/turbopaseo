@@ -109,6 +109,7 @@ help:
 	@echo "make <name>           one target (make list)"
 	@echo "make daemon           host daemon ($(BUILD_DIR)/paseo-daemon-$(HOST_NAME), with lib/ and assets/ beside it)"
 	@echo "make tp               Porffor install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
+	@echo "make porffor-deps     install the pinned CLI and daemon dependencies"
 	@echo "make porffor-cli      link the Porffor CLI"
 	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
@@ -248,14 +249,21 @@ daemon-prep: paseo-build
 
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
-# tp is compiled directly by Porffor from its TypeScript entry point.
-.PHONY: porffor-cli porffor-cli-c porffor-supervisor
+.PHONY: porffor-deps porffor-cli porffor-cli-c porffor-supervisor
 
+# tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
 
 $(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
 	mkdir -p "$(BUILD_DIR)"
 	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
+
+porffor-deps:
+	cd "$(PASEO)" && $(NPM) ci --ignore-scripts --no-audit --no-fund \
+	  --workspace=@getpaseo/cli --workspace=@getpaseo/client \
+	  --workspace=@getpaseo/highlight --workspace=@getpaseo/plugin \
+	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
+	  --workspace=@getpaseo/server
 
 porffor-cli: paseo-build
 	mkdir -p "$(BUILD_DIR)/porffor"
@@ -304,8 +312,8 @@ $(BUILD_DIR)/paseo-daemon-$(HOST_NAME): FORCE daemon-prep
 # Paseo's LICENSE; then a tarball of it and its SHA-256 sum.
 # The programs build one after another: a release build of the CLI alone
 # peaks above 60 GB in its LLVM step.
-PASEO_VERSION := $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' $(SRC)/package.json)
-DIST_NAME := paseo-$(PASEO_VERSION)-$(HOST_NAME)
+PASEO_VERSION = $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' $(SRC)/package.json)
+DIST_NAME = paseo-$(PASEO_VERSION)-$(HOST_NAME)
 dist:
 	$(MAKE) $(HOST_NAME) daemon tp
 	rm -rf $(DIST_DIR)/$(DIST_NAME) $(DIST_DIR)/$(DIST_NAME).tar.gz $(DIST_DIR)/$(DIST_NAME).tar.gz.sha256

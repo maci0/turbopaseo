@@ -69,8 +69,8 @@ The four targets and the runtime packs they need are in [docs/targets.md](docs/t
 the compiler command and `PORFFOR_OPT` to select the optimization level
 (default `-O0`).
 
-Install the workspace dependencies in `work/paseo` before building the CLI
-or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
+Run `git submodule update --init work/paseo` and `make porffor-deps` before
+building the CLI or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
 with `patches/porffor/member-expression-traversal.patch` applied in its
 checkout. The patch reuses the transformed receiver when lowering chained
 property accesses, avoiding repeated walks on deeply nested expressions.
