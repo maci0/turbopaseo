@@ -13,7 +13,7 @@ work/paseo/     submodule: maci0/paseo branch turbopaseo, the patched tree where
 native/         stand-ins for packages that cannot run natively, and the native entries
 dist/           make dist: paseo-<version>-<host>/ and its .tar.gz (gitignored)
 builds/         native outputs (gitignored)
-tp/             tp, the install manager, itself compiled with scriptc
+tp/             tp, the install manager, compiled with Porffor
 Makefile        host build and cross targets
 ```
 
@@ -61,6 +61,19 @@ make help
 ```
 
 The four targets and the runtime packs they need are in [docs/targets.md](docs/targets.md).
+
+## Porffor port
+
+`make tp` builds the installer with Porffor. It needs a C/C++ toolchain,
+`pkg-config`, and libuv and OpenSSL development headers. Use `PORF` to specify
+the compiler command and `PORFFOR_OPT` to select the optimization level
+(default `-O0`).
+
+`make porffor-cli-c` builds the pinned Paseo workspace packages and submits
+the CLI entry point to Porffor. Install the workspace dependencies in
+`work/paseo` first. This target is a compiler check, and native CLI and daemon
+parity is still in progress. The build instructions and status below describe
+the earlier scriptc builds.
 
 ## Status
 

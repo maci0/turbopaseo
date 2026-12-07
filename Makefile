@@ -26,6 +26,9 @@ ENTRY_SRC := $(NATIVE_DIR)/entries/cli
 COMPILE_DIR := $(PASEO)/packages/cli/native
 ENTRY := index.ts
 
+PORF ?= porf
+PORFFOR_OPT ?= -O0
+
 SCRIPTC ?= $(ROOT)/.scratch/scriptc-tool/node_modules/.bin/scriptc
 NPM ?= npm
 ZIG ?= zig
@@ -105,7 +108,8 @@ help:
 	@echo "make all              every executable target"
 	@echo "make <name>           one target (make list)"
 	@echo "make daemon           host daemon ($(BUILD_DIR)/paseo-daemon-$(HOST_NAME), with lib/ and assets/ beside it)"
-	@echo "make tp               install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
+	@echo "make tp               Porffor install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
+	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             $(DIST_DIR)/$(DIST_NAME).tar.gz and tp-$(HOST_NAME), each with a .sha256"
 	@echo "make work             export the paseo submodule into $(PASEO)"
 	@echo "make source-patches   apply $(PATCH_DIR)/paseo onto $(PASEO)"
@@ -242,15 +246,20 @@ daemon-prep: paseo-build
 
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
-# tp, the install manager (tp/index.ts): one file, no runtime files beside it.
+# tp is compiled directly by Porffor from its TypeScript entry point.
+.PHONY: porffor-cli-c
+
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
 
-$(BUILD_DIR)/tp-$(HOST_NAME): FORCE
-	cd $(ROOT)/tp && $(SCRIPTC) build index.ts \
-	    -o $@ \
-	    --optimization $(OPTIMIZATION) \
-	    --no-keep-llvm \
-	    --node-islands=$(NODE_ISLANDS)
+$(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
+	mkdir -p "$(BUILD_DIR)"
+	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
+
+# Exercise the real CLI entry point through Porffor's module resolver and
+# code generator. The Paseo workspace dependencies must already be installed.
+porffor-cli-c: paseo-build
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo-cli.c"
 
 # A native daemon reads its runtime files from its own directory, never from
 # the build tree (import.meta.url is a build-machine path in a native binary):
