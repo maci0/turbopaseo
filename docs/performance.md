@@ -1,5 +1,52 @@
 # Performance
 
+## Paseo v0.20.0
+
+Compared the published Linux x64 Porffor archive and npm `@getpaseo/cli@0.20.0`
+on Node v24.22.3. Both used isolated homes, loopback, no relay or speech, and
+the same Expo web assets. The host had a four-CPU Linux quota on a Xeon Platinum
+8573C. CLI results are median CPU time across five runs after one warm-up.
+CPU time excludes scheduler wait. Wall time varies with host load.
+
+| CLI command | Node CPU | Porffor CPU | Porffor / Node |
+| --- | ---: | ---: | ---: |
+| `--version` | 101 ms | 62 ms | 0.62× |
+| `--help` | 238 ms | 54 ms | 0.23× |
+| `daemon status`, stopped | 1,903 ms | 6,055 ms | 3.18× |
+| `daemon status`, running | 2,300 ms | 5,016 ms | 2.18× |
+| `ls` | 212 ms | 93 ms | 0.44× |
+| `workspace ls` | 299 ms | 52 ms | 0.18× |
+| `terminal ls` | 275 ms | 50 ms | 0.18× |
+
+Daemon start and stop are medians of three runs. CPU totals cover live
+supervisor and worker descendants. RSS sums their resident pages and can
+count shared pages more than once. HTTP batches used serial loopback
+requests and a 2,833,594-byte Brotli asset.
+
+| Daemon workload | Node | Porffor |
+| --- | ---: | ---: |
+| Daemon start, CPU | 18.48 s | 14.12 s |
+| Daemon start, wall | 18.88 s | 15.68 s |
+| Daemon stop, wall | 2.07 s | 4.88 s |
+| Daemon idle, CPU over 10 s | 240 ms | 180 ms |
+| Daemon idle, process-tree RSS | 694 MB | 467 MB |
+| HTML, CPU per 100 requests | 130 ms | 840 ms |
+| HTML, median wall per request | 1.13 ms | 6.87 ms |
+| Brotli asset, CPU per 100 requests | 3.35 s | 2.45 s |
+| Brotli asset, median wall per request | 13.50 ms | 19.68 ms |
+
+The released Porffor daemon needed a temporary `NODE_PATH` pointing at a
+`node_modules` with `tsx`. Its built-in plugins failed to load from the
+relocated archive, so daemon startup and memory include different plugin work.
+[Release](https://github.com/maci0/turbopaseo/releases/tag/v0.20.0)
+
+Run the same workloads with `python3 scripts/porffor-bench.py <paseo> <web-ui-dir>`.
+Pass each executable and the same unpacked web UI directory. The harness checks
+HTTP status and Brotli bytes and reports CLI CPU and wall time, daemon startup
+and shutdown, daemon CPU and RSS, and HTTP service times.
+
+## Historical Scriptc measurements
+
 Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).
 
 ## Method
