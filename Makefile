@@ -292,13 +292,40 @@ porffor-cli-c: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo-cli.c"
 
-porffor-worker: porffor-build
-	mkdir -p "$(BUILD_DIR)/porffor"
-	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
+PORFFOR_TERMINAL_ALIASES := "--alias:node-pty=$(ROOT)/native/porffor/pty.mjs" \
+  "--alias:@xterm/headless=$(BUILD_DIR)/porffor/xterm/headless.js" \
+  "--alias:@xterm/addon-serialize=$(BUILD_DIR)/porffor/xterm/addon-serialize.js" \
+  "--alias:@xterm/addon-unicode-graphemes=$(BUILD_DIR)/porffor/xterm/addon-unicode-graphemes.js"
+ifeq ($(UNAME_S),Darwin)
+  PORFFOR_PTY_LIB := libpaseo-pty.dylib
+  PORFFOR_PTY_LINK := -dynamiclib
+else
+  PORFFOR_PTY_LIB := libpaseo-pty.so
+  PORFFOR_PTY_LINK := -shared
+  PORFFOR_PTY_LIBS := -lutil
+endif
 
-porffor-worker-c: porffor-build
+$(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB): $(ROOT)/native/pty/pty.c
 	mkdir -p "$(BUILD_DIR)/porffor"
-	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
+	$(CC) -std=c11 -O2 -Wall -Wextra -pthread -fPIC $(PORFFOR_PTY_LINK) "$<" $(PORFFOR_PTY_LIBS) -o "$@"
+
+.PHONY: porffor-terminal-worker porffor-pty-check porffor-xterm
+porffor-xterm:
+	$(NODE) "$(PASEO)/node_modules/typescript/bin/tsc" -p "$(ROOT)/native/xterm/tsconfig.json" --noEmit false --outDir "$(BUILD_DIR)/porffor/xterm"
+porffor-pty-check: $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/pty-smoke.mjs" -o "$(BUILD_DIR)/porffor/pty-smoke"
+	"$(BUILD_DIR)/porffor/pty-smoke"
+
+porffor-terminal-worker: porffor-build porffor-xterm $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/terminal/terminal-worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-terminal-worker"
+	cp -R "$(PASEO)/packages/server/src/terminal/shell-integration" "$(BUILD_DIR)/porffor/"
+
+porffor-worker: porffor-build porffor-terminal-worker
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
+
+porffor-worker-c: porffor-build porffor-xterm
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
 
 # A native daemon reads its runtime files from its own directory, never from
 # the build tree (import.meta.url is a build-machine path in a native binary):

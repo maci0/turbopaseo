@@ -108,3 +108,23 @@ native probe passed a real loopback fetch and observed the expected CONNECT
 request at a local proxy. All 22 Paseo network tests passed under Node, and
 the daemon typecheck passed. A full worker rebuild is needed to verify the
 next startup stage.
+
+The native terminal build uses a sibling executable and the existing
+`forkpty` shim through Porffor FFI. It polls PTY output on the JavaScript
+thread and reuses Paseo's authenticated socket and frame protocol.
+The vendored xterm sources replace the browser-oriented npm bundles
+after one of those bundles crashed during native initialization.
+`make porffor-pty-check` exercises a real shell, input, output, window
+resize, and exit. The detached native terminal worker also passed an
+authenticated wire probe that created a shell, captured its output, and
+shut the worker down. Terminal retention across a full daemon restart
+and worker upgrade remains open.
+
+The public [dsh-bun project](https://github.com/evinelias/dsh-bun) replaces
+incompatible addons at the FFI boundary and preserves Node-compatible API
+contracts around its runtime changes. Paseo Bun applies the same approach
+with an executable-relative distribution, worker dispatch, and isolated
+archive tests. This port uses separate executables for the same dispatch
+boundaries. Its next distribution checks cover assets outside the source
+checkout, detached terminal continuity, and the absence of Node or Bun on
+the runtime path.

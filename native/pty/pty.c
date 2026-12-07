@@ -375,6 +375,15 @@ out:
   return result;
 }
 
+/* FFI callers supply file and cwd as C strings, keeping the call within
+ * the runtime's eight-argument ABI. */
+int32_t pty_spawn_cstr(const char *file, const uint8_t *argv, size_t argv_len,
+                       const uint8_t *env, size_t env_len, const char *cwd,
+                       uint32_t cols, uint32_t rows) {
+  return pty_spawn((const uint8_t *)file, strlen(file), argv, argv_len, env,
+                   env_len, (const uint8_t *)cwd, strlen(cwd), cols, rows);
+}
+
 /* Length of the prefix of buf that ends on a UTF-8 sequence boundary. At most
  * UTF8_MAX_CARRY trailing bytes of an incomplete sequence are held back;
  * malformed input is passed through for the decoder to replace. */
@@ -593,6 +602,59 @@ int32_t pty_start(int32_t handle, pty_event_cb cb, void *ctx) {
   pthread_attr_destroy(&attr);
   pthread_mutex_unlock(&g_mu);
   return -err;
+}
+
+/* Start only the reaper thread. The JS event loop polls the nonblocking
+ * master, so foreign threads never enter the JS runtime. */
+int32_t pty_start_polling(int32_t handle) {
+  pthread_mutex_lock(&g_mu);
+  struct pty_slot *s = slot_get(handle);
+  if (!s || s->started || s->released) {
+    pthread_mutex_unlock(&g_mu);
+    return -EBADF;
+  }
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_t waiter;
+  int err = pthread_create(&waiter, &attr, waiter_thread, s);
+  pthread_attr_destroy(&attr);
+  if (err == 0) {
+    s->started = 1;
+  } else {
+    kill(s->pid, SIGKILL);
+    while (waitpid(s->pid, NULL, 0) < 0 && errno == EINTR) {}
+    s->child_gone = 1;
+  }
+  pthread_mutex_unlock(&g_mu);
+  return -err;
+}
+
+/* Returns bytes read, zero for no event, or -1 for exit with status filled. */
+int32_t pty_poll(int32_t handle, uint8_t *out, uint32_t len, int32_t status[2]) {
+  pthread_mutex_lock(&g_mu);
+  struct pty_slot *s = slot_get(handle);
+  if (!s || s->released || s->master < 0 || !s->started || s->cb) {
+    pthread_mutex_unlock(&g_mu);
+    return -EBADF;
+  }
+  if (!s->exited)
+    flush_queue_locked(s);
+  ssize_t n;
+  do {
+    n = read(s->master, out, len);
+  } while (n < 0 && errno == EINTR);
+  int32_t result = n > 0 ? (int32_t)n : 0;
+  if (n <= 0 && s->exited) {
+    status[0] = s->exit_code;
+    status[1] = s->exit_signal;
+    close(s->master);
+    s->master = -1;
+    s->io_done = 1;
+    result = -1;
+  }
+  pthread_mutex_unlock(&g_mu);
+  return result;
 }
 
 /*
