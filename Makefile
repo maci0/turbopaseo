@@ -228,7 +228,7 @@ PORFFOR_TEST_CLI ?= $(BUILD_DIR)/porffor/paseo
 PORFFOR_TEST_RUNTIME_PATH ?= /usr/bin:/bin
 PYTHON ?= python3
 
-.PHONY: porffor-parity-check
+.PHONY: porffor-parity-check porffor-cli-suite
 porffor-parity-check:
 	@test -x "$(PORFFOR_TEST_CLI)"
 	cd "$(PASEO)" && $(NPM) run build --workspace=@getpaseo/cli
@@ -239,6 +239,10 @@ porffor-parity-check:
 	  PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$$python" scripts/porffor-daemon-check.py "$(PORFFOR_TEST_CLI)" --terminal-restart
 	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/42-test-daemon-ephemeral-port.test.ts
 	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/48-cursor-inspect.test.ts
+
+porffor-cli-suite:
+	@test -x "$(PORFFOR_TEST_CLI)"
+	cd "$(PASEO)" && PASEO_TEST_CLI="$(abspath $(PORFFOR_TEST_CLI))" $(NPM) run test:local --workspace=@getpaseo/cli
 
 # Stage Porffor artifacts and assets together, as the supervisor and native
 # extensions resolve siblings from their executable directory.

@@ -1955,3 +1955,15 @@ index 0000000..ef97932
 +  "worktree-include": plugin18,
 +  "zai-usage-source": plugin19,
 +};
+diff --git a/packages/cli/tests/run-all.ts b/packages/cli/tests/run-all.ts
+index 7303f54..71821ac 100644
+--- a/packages/cli/tests/run-all.ts
++++ b/packages/cli/tests/run-all.ts
+@@ -209,6 +209,7 @@ async function runSingleTest(testFile: string): Promise<TestOutcome> {
+           USERPROFILE: osHome,
+           PATH: [rootNodeModulesBin, process.env.PATH].filter(Boolean).join(delimiter),
+           npm_config_cache: npmCache,
++          ...(process.env.PASEO_TEST_CLI ? { PASEO_TEST_CLI: process.env.PASEO_TEST_CLI } : {}),
+           PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD: testEnvDefaults.PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD,
+           PASEO_DICTATION_ENABLED: testEnvDefaults.PASEO_DICTATION_ENABLED,
+           PASEO_VOICE_MODE_ENABLED: testEnvDefaults.PASEO_VOICE_MODE_ENABLED,

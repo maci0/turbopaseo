@@ -33,6 +33,12 @@ shutdown without Node on the daemon's runtime path, and runs the
 upstream ephemeral-port and Cursor ACP fixtures through the native CLI.
 Use `PORFFOR_TEST_CLI` to point at another installed candidate.
 
+Run `make porffor-cli-suite` to invoke the upstream local CLI suite.
+The test runner forwards the installed executable to the shared CLI and
+daemon helpers. Tests that construct their own installation or process
+fixture still use that fixture. Run the same upstream suite without
+`PASEO_TEST_CLI` for the Node baseline.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and
