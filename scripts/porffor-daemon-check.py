@@ -8,9 +8,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from urllib.request import Request, urlopen
 
 
-def check(binary, terminal_restart):
+def check(binary, terminal_restart, web_ui):
     with tempfile.TemporaryDirectory(prefix="paseo-porffor-daemon-") as folder:
         home = Path(folder)
         env = {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
@@ -25,6 +26,8 @@ def check(binary, terminal_restart):
 
         command("daemon", "config", "set", "daemon.listen", "127.0.0.1:0")
         command("daemon", "config", "set", "daemon.relay.enabled", "false")
+        if web_ui:
+            command("daemon", "config", "set", "features.webUi.enabled", "true")
         output = home / "startup.log"
         with output.open("w") as log:
             process = subprocess.Popen([binary, "daemon", "run"], env=env, cwd=home,
@@ -54,6 +57,21 @@ def check(binary, terminal_restart):
             if not any(entry.get("provider") == "codex" for entry in providers):
                 raise RuntimeError("Provider RPC omitted Codex")
             print("Agent and provider listing checks passed")
+            if web_ui:
+                base_url = f"http://{before['listen']}"
+                with urlopen(base_url, timeout=10) as response:
+                    if response.headers.get_content_type() != "text/html" or b"<html" not in response.read():
+                        raise RuntimeError("Daemon did not serve the browser app")
+                assets = binary.parent / "web-ui"
+                compressed = next(assets.glob("_expo/static/js/web/*.js.br"), None)
+                if compressed is None:
+                    raise RuntimeError("Packaged browser app omitted compressed JavaScript")
+                route = compressed.relative_to(assets).as_posix().removesuffix(".br")
+                request = Request(f"{base_url}/{route}", headers={"Accept-Encoding": "br"})
+                with urlopen(request, timeout=10) as response:
+                    if response.headers.get("Content-Encoding") != "br" or response.read() != compressed.read_bytes():
+                        raise RuntimeError("Daemon served different bytes than the packaged Brotli asset")
+                print("The daemon served web UI HTML and a packaged Brotli asset")
             if terminal_restart:
                 workspace = home / "workspace"
                 workspace.mkdir()
@@ -74,7 +92,7 @@ def check(binary, terminal_restart):
             command("daemon", "stop")
             if process.wait(timeout=20) != 0:
                 raise RuntimeError(f"Daemon exited with status {process.returncode}")
-        except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             print(output.read_text().strip())
             if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                 print(error.stderr.strip())
@@ -97,5 +115,7 @@ if __name__ == "__main__":
     parser.add_argument("paseo", type=Path)
     parser.add_argument("--terminal-restart", action="store_true",
                         help="create a terminal and verify its shell output survives restart")
+    parser.add_argument("--web-ui", action="store_true",
+                        help="check HTML and compressed assets from the packaged web UI")
     args = parser.parse_args()
-    raise SystemExit(check(str(args.paseo.resolve()), args.terminal_restart))
+    raise SystemExit(check(args.paseo.resolve(), args.terminal_restart, args.web_ui))

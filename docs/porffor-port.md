@@ -51,6 +51,12 @@ executables. This check also caught a Porffor filesystem bug where
 `mkdtemp` returned NUL bytes in place of the directory it created. The
 compiler patch returns the actual path.
 
+The Linux archive uses the Web UI from the checksum-pinned upstream
+v0.20.0 server release. `make porffor-web-ui` extracts those browser assets
+beside the daemon. To package a local browser build, run Paseo's
+`npm run build:daemon-web-ui` and set `PORFFOR_WEB_UI_DIR` to the resulting
+`packages/server/dist/server/web-ui` directory.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and

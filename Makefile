@@ -243,7 +243,7 @@ porffor-speech-worker: porffor-build $(SHERPA_HEADER)
 
 porffor-speech-check:
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-speech-check.mjs" -o "$(BUILD_DIR)/porffor/speech-check"
-	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/speech-check" "$(BUILD_DIR)/porffor/paseo-speech-worker" $(if $(PORFFOR_SPEECH_MODELS),"$(abspath $(PORFFOR_SPEECH_MODELS))")
+	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/speech-check" "$(PORFFOR_TEST_SPEECH_WORKER)" $(if $(PORFFOR_SPEECH_MODELS),"$(abspath $(PORFFOR_SPEECH_MODELS))")
 endif
 
 porffor-worker: porffor-build porffor-terminal-worker $(PORFFOR_SPEECH_TARGET)
@@ -257,6 +257,8 @@ porffor-worker-c: porffor-build porffor-xterm
 # The Node test harness can drive the candidate without standing in for its daemon.
 PORFFOR_TEST_CLI ?= $(BUILD_DIR)/porffor/paseo
 PORFFOR_TEST_RUNTIME_PATH ?= /usr/bin:/bin
+PORFFOR_DAEMON_TEST_FLAGS ?= --terminal-restart
+PORFFOR_TEST_SPEECH_WORKER ?= $(BUILD_DIR)/porffor/paseo-speech-worker
 PYTHON ?= python3
 
 .PHONY: porffor-parity-check porffor-cli-suite
@@ -267,7 +269,7 @@ porffor-parity-check:
 	  $(PYTHON) scripts/porffor-replay.py record "$$recording" "$(PASEO)/packages/cli/bin/paseo"; \
 	  $(PYTHON) scripts/porffor-replay.py replay "$$recording" "$(PORFFOR_TEST_CLI)"
 	@python=$$(command -v "$(PYTHON)"); \
-	  PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$$python" scripts/porffor-daemon-check.py "$(PORFFOR_TEST_CLI)" --terminal-restart
+	  PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$$python" scripts/porffor-daemon-check.py "$(PORFFOR_TEST_CLI)" $(PORFFOR_DAEMON_TEST_FLAGS)
 	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/42-test-daemon-ephemeral-port.test.ts
 	cd "$(PASEO)" && PASEO_TEST_CLI="$(PORFFOR_TEST_CLI)" $(NODE) --import tsx packages/cli/tests/48-cursor-inspect.test.ts
 
@@ -287,13 +289,34 @@ porffor-dist: porffor-cli porffor-supervisor porffor-worker tp
 
 PASEO_VERSION = $(shell $(NODE) -p 'require(process.argv[1]).version' "$(PASEO)/packages/server/package.json")
 PORFFOR_PACKAGE_NAME = paseo-$(PASEO_VERSION)-porffor-$(HOST_NAME)
-porffor-package:
+# The published server package contains the browser app built at the pinned release.
+PORFFOR_WEB_UI_DIR ?= $(BUILD_DIR)/porffor/web-ui
+PASEO_WEB_UI_RELEASE := 0.20.0
+PASEO_WEB_UI_ARCHIVE_SHA256 := 699f7b4d58e5ee8ec97dccdc71fa324815144918eca1fdb28ad29ff8fbdc83cd
+
+.PHONY: porffor-web-ui
+porffor-web-ui: $(PORFFOR_WEB_UI_DIR)/index.html
+
+$(BUILD_DIR)/porffor/web-ui/index.html:
+	@test "$(PASEO_VERSION)" = "$(PASEO_WEB_UI_RELEASE)"
+	@mkdir -p "$(BUILD_DIR)/porffor"
+	@set -eu; stage=$$(mktemp -d "$(BUILD_DIR)/porffor/.web-ui.XXXXXX"); \
+	  trap 'rm -rf "$$stage"' EXIT; \
+	  $(NPM) pack --silent --pack-destination "$$stage" "@getpaseo/server@$(PASEO_WEB_UI_RELEASE)"; \
+	  archive="$$stage/getpaseo-server-$(PASEO_WEB_UI_RELEASE).tgz"; \
+	  printf '%s  %s\n' "$(PASEO_WEB_UI_ARCHIVE_SHA256)" "$$archive" | sha256sum --check; \
+	  tar -xzf "$$archive" -C "$$stage" --strip-components=3 package/dist/server/web-ui; \
+	  test -f "$$stage/web-ui/index.html"; \
+	  mv "$$stage/web-ui" "$(BUILD_DIR)/porffor/"
+
+porffor-package: porffor-web-ui
 	@mkdir -p "$(DIST_DIR)"
 	@set -eu; \
 	  stage=$$(mktemp -d "$(DIST_DIR)/.porffor-package.XXXXXX"); \
 	  trap 'rm -rf "$$stage"' EXIT; \
 	  dest="$$stage/$(PORFFOR_PACKAGE_NAME)"; \
 	  $(call copy_porffor_assets,$$dest) \
+	  cp -R "$(PORFFOR_WEB_UI_DIR)" "$$dest/web-ui"; \
 	  cp $(addprefix "$(BUILD_DIR)/porffor/",paseo paseo-daemon paseo-worker paseo-terminal-worker $(PORFFOR_PTY_LIB) $(PORFFOR_SPEECH_FILES)) "$$dest/"; \
 	  cd "$$stage"; \
 	  tar -czf "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME)"; \
