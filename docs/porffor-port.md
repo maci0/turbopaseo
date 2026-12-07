@@ -217,3 +217,10 @@ PASEO_TEST_CLI=/path/to/paseo ../../node_modules/.bin/vitest run --maxWorkers=1 
 The first run passed the removed-flags and empty-selector cases. The
 authenticated local status case reached its 60-second test timeout
 while the native worker build was running.
+
+The focused bcrypt probe found that Porffor's numeric-salt overload
+throws. Paseo now generates the salt explicitly and preserves its
+existing cost of 12. All 13 Node authentication tests passed with this
+change. The native probe verified a Node-generated low-cost hash, and
+the native cost-12 hash exceeded 35 seconds. Password authentication
+performance remains a parity blocker.
