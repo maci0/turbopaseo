@@ -39,6 +39,19 @@ daemon helpers. Tests that construct their own installation or process
 fixture still use that fixture. Run the same upstream suite without
 `PASEO_TEST_CLI` for the Node baseline.
 
+On Linux, the build links a Porffor speech worker and packages the
+Sherpa C API and ONNX Runtime beside it. The daemon launches that executable
+and reuses Paseo's existing speech worker messages. Run
+`make porffor-speech-check` after the worker build to create a real Silero
+session, send PCM over IPC, close the session, and check worker shutdown.
+Set `PORFFOR_SPEECH_MODELS` to the installed models directory to
+synthesize speech with Piper Alba and transcribe the resulting PCM with
+Whisper Tiny English. The VAD lifecycle and this round trip passed with
+both the test process and the staged Linux speech worker running as native
+executables. This check also caught a Porffor filesystem bug where
+`mkdtemp` returned NUL bytes in place of the directory it created. The
+compiler patch returns the actual path.
+
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and

@@ -239,6 +239,7 @@ struct Tts {
 };
 
 struct TtsJob {
+  int32_t status = -1;
   const SherpaOnnxGeneratedAudio *audio = nullptr;
   std::string error;
 };
@@ -272,10 +273,11 @@ void run_tts_job(Tts *handle, int32_t job, std::string text, int32_t sid, float 
   {
     std::lock_guard<std::mutex> lock(jobs_mutex);
     TtsJob &entry = jobs[job];
+    entry.status = status;
     entry.audio = audio;
     entry.error = std::move(error);
   }
-  done(job, status, context);
+  if (done) done(job, status, context);
 }
 
 const SherpaOnnxGeneratedAudio *job_audio(int32_t job) {
@@ -706,6 +708,12 @@ int32_t sx_tts_generate_start(void *tts, const uint8_t *text, size_t text_len, i
 // Paired release for the `done` registration; scriptc unpins the closure after
 // this returns. The generation thread has already made its single call.
 void sx_tts_generate_release(TtsDoneCallback, void *) {}
+
+int32_t sx_tts_job_status(int32_t job) {
+  std::lock_guard<std::mutex> lock(jobs_mutex);
+  auto entry = jobs.find(job);
+  return entry == jobs.end() ? -2 : entry->second.status;
+}
 
 int32_t sx_tts_job_length(int32_t job) {
   try {

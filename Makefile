@@ -215,7 +215,38 @@ cp "$(OPENCODE_DIST)/v2/bridge-plugin.bundle.mjs" "$(OPENCODE_DIST)/v2/state.mjs
 cp "$(PASEO)/LICENSE" "$(PASEO)/packages/server/package.json" "$(1)/";
 endef
 
-porffor-worker: porffor-build porffor-terminal-worker
+ifeq ($(UNAME_S),Linux)
+  PORFFOR_SPEECH_FILES := paseo-speech-worker libpaseo-sherpa.so libsherpa-onnx-c-api.so libonnxruntime.so
+  PORFFOR_SPEECH_TARGET := porffor-speech-worker
+  SHERPA_PLATFORM_PKG := $(PASEO)/node_modules/sherpa-onnx-$(HOST_NAME)
+  SHERPA_INCLUDE := $(BUILD_DIR)/porffor/sherpa-include
+  SHERPA_HEADER := $(SHERPA_INCLUDE)/sherpa-onnx/c-api/c-api.h
+  SHERPA_HEADER_SHA256 := 47c30e8f60e8cd78ca34acac2623f33aec3a3dc93b1994d36ec789db06e1d9de
+
+$(SHERPA_HEADER):
+	mkdir -p "$(@D)"
+	@set -eu; tmp=$$(mktemp "$(@D)/c-api.h.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	  curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.28/sherpa-onnx/c-api/c-api.h -o "$$tmp"; \
+	  printf '%s  %s\n' "$(SHERPA_HEADER_SHA256)" "$$tmp" | sha256sum --check; \
+	  mv "$$tmp" "$@"
+
+.PHONY: porffor-speech-worker porffor-speech-check
+porffor-speech-worker: porffor-build $(SHERPA_HEADER)
+	$(CXX) -std=c++17 -O2 -fPIC -shared -pthread -I"$(SHERPA_INCLUDE)" "$(ROOT)/native/sherpa/sherpa_shim.cc" \
+	  -L"$(SHERPA_PLATFORM_PKG)" -Wl,-rpath,'$$ORIGIN' -lsherpa-onnx-c-api -o "$(BUILD_DIR)/porffor/libpaseo-sherpa.so"
+	cp "$(SHERPA_PLATFORM_PKG)/libsherpa-onnx-c-api.so" "$(SHERPA_PLATFORM_PKG)/libonnxruntime.so" "$(BUILD_DIR)/porffor/"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) \
+	  "--alias:./sherpa-onnx-node-loader.js=$(ROOT)/native/sherpa/porffor.ts" \
+	  packages/server/src/server/speech/providers/local/worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-speech-worker"
+	mkdir -p "$(BUILD_DIR)/porffor/assets"
+	cp "$(PASEO)/packages/server/src/server/speech/providers/local/sherpa/assets/silero_vad.onnx" "$(BUILD_DIR)/porffor/assets/"
+
+porffor-speech-check:
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-speech-check.mjs" -o "$(BUILD_DIR)/porffor/speech-check"
+	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/speech-check" "$(BUILD_DIR)/porffor/paseo-speech-worker" $(if $(PORFFOR_SPEECH_MODELS),"$(abspath $(PORFFOR_SPEECH_MODELS))")
+endif
+
+porffor-worker: porffor-build porffor-terminal-worker $(PORFFOR_SPEECH_TARGET)
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
 	@set -eu; $(call copy_porffor_assets,$(BUILD_DIR)/porffor)
 
@@ -263,7 +294,7 @@ porffor-package:
 	  trap 'rm -rf "$$stage"' EXIT; \
 	  dest="$$stage/$(PORFFOR_PACKAGE_NAME)"; \
 	  $(call copy_porffor_assets,$$dest) \
-	  cp $(addprefix "$(BUILD_DIR)/porffor/",paseo paseo-daemon paseo-worker paseo-terminal-worker $(PORFFOR_PTY_LIB)) "$$dest/"; \
+	  cp $(addprefix "$(BUILD_DIR)/porffor/",paseo paseo-daemon paseo-worker paseo-terminal-worker $(PORFFOR_PTY_LIB) $(PORFFOR_SPEECH_FILES)) "$$dest/"; \
 	  cd "$$stage"; \
 	  tar -czf "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME)"; \
 	  sha256sum "$(PORFFOR_PACKAGE_NAME).tar.gz" > "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256"; \
