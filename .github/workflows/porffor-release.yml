@@ -73,6 +73,7 @@ jobs:
           make porffor-deps
           make dist
       - name: Verify the installed archive
+        id: archive_verification
         run: |
           verification_log="$RUNNER_TEMP/archive-verification.log"
           verify_archive() {
@@ -90,6 +91,7 @@ jobs:
               trap 'mv work/paseo-build-source work/paseo' EXIT
               PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate" --builtins
             )
+            printf 'smoke_passed=true\n' >> "$GITHUB_OUTPUT"
             make porffor-parity-check PORFFOR_TEST_CLI="$candidate" \
               PORFFOR_DAEMON_TEST_FLAGS="--terminal-restart --web-ui"
             make porffor-speech-check PORFFOR_TEST_SPEECH_WORKER="$(dirname "$candidate")/paseo-speech-worker"
@@ -116,7 +118,7 @@ jobs:
           if-no-files-found: error
 
       - name: Compare with Node Paseo
-        if: inputs.compare_performance
+        if: ${{ !cancelled() && inputs.compare_performance && steps.archive_verification.outputs.smoke_passed == 'true' }}
         run: |
           candidate=$(readlink -f "$RUNNER_TEMP/installed/bin/paseo")
           web="$(dirname "$candidate")/web-ui"
@@ -137,7 +139,7 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: inputs.compare_performance
+        if: ${{ !cancelled() && inputs.compare_performance && steps.archive_verification.outputs.smoke_passed == 'true' }}
         with:
           name: paseo-performance
           path: benchmark-results
