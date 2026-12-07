@@ -271,6 +271,9 @@ porffor-cli: paseo-build
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo"
 
 porffor-supervisor: paseo-build
+	@if ! git -C "$(PASEO)" apply --reverse --check "$(PATCH_DIR)/porffor-paseo/supervisor-worker.patch" 2>/dev/null; then \
+	  git -C "$(PASEO)" apply "$(PATCH_DIR)/porffor-paseo/supervisor-worker.patch"; \
+	fi
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/server/scripts/supervisor-entrypoint.ts -o "$(BUILD_DIR)/porffor/paseo-daemon"
 

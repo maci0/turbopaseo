@@ -83,8 +83,8 @@ with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
 
 The native CLI's foundation test currently fails on `paseo --version`
 because the compiled CLI attempts to load Ajv through a computed
-`require()`. The supervisor also needs to launch a separate native worker.
-The full Paseo suite has yet to pass with the native binaries. The status
+`require()`. The supervisor launches a sibling `paseo-worker` over IPC. That handoff
+passed against a worker fixture. The full Paseo suite has yet to pass with the native binaries. The status
 below describes the earlier scriptc builds.
 
 ## Status
