@@ -39,7 +39,7 @@ any case differs.
 | CLI startup and discovery | Native binary passed Paseo's foundation test and matched the recorded version, help, daemon help and unknown-command cases. |
 | Local config and daemon absence | Native binary matched the recorded daemon status and config set, get and unset cases, including config writes. |
 | Installer | Native `tp` passed an isolated local archive install, status, launch and removal check. |
-| Daemon lifecycle | Native supervisor accepted readiness from an IPC fixture. The real worker generated C. End-to-end daemon startup, restart and stop need coverage against the real native worker. |
+| Daemon lifecycle | The default-built native CLI launched the native supervisor, which accepted readiness from a sibling worker fixture. The real worker generated C. Startup, restart and stop still need coverage against the real native worker. |
 | Terminals, providers, plugins, relay and other Paseo surfaces | Native parity is still open. |
 
 Extend the recordings as native components become usable. Record the CLI
@@ -53,8 +53,9 @@ end-to-end tests that exercise the shipped native CLI and daemon. Run the
 original suite with `npm test` in `work/paseo` for the baseline. Exercise the
 same CLI and daemon scenarios with the Porffor artifacts and verify that the
 test processes use those artifacts. The native gate also requires zero
-runtime fallbacks to Node or scriptc and zero stubs. The eight current replay
-cases are the initial corpus. The full suite has yet to pass with Porffor.
+runtime fallbacks to Node or scriptc and zero stubs. The default-built CLI
+matched the eight initial recordings. Changing one recorded result made the
+replay exit with status 1. The full suite has yet to pass with Porffor.
 
 The initial Node CLI unit run on the pinned tree reported 358 passes, 18
 failures and one skip. The command classification and endpoint description
