@@ -199,9 +199,12 @@ The signal-aware native supervisor and the diagnostic worker passed the
 installed checks for startup, status, agent listing, provider listing,
 and clean shutdown. A separate CLI run opened a real PTY, wrote a marker
 in the shell, restarted the daemon worker, and captured the marker from
-the same terminal afterward. The diagnostic worker still bypasses the
-event-loop delay monitor, so the clean build with both metrics APIs
-remains the release gate.
+the same terminal afterward. The diagnostic worker bypassed the event-loop delay monitor. The next
+full worker build included both metrics APIs and the versioned terminal
+launcher. Paired with the signal-aware supervisor, it passed the
+extended installed check with Node, Bun, and scriptc absent from
+`PATH`. The Linux x64 candidate archive made from that set passed
+its checksum and contents checks.
 
 The extended installed check also passed with Node, Bun, and scriptc
 absent from `PATH`. The upstream CLI lifecycle harness now takes
@@ -224,3 +227,8 @@ existing cost of 12. All 13 Node authentication tests passed with this
 change. The native probe verified a Node-generated low-cost hash, and
 the native cost-12 hash exceeded 35 seconds. Password authentication
 performance remains a parity blocker.
+
+A standalone `-O2` build hashed and verified an interoperable cost-12
+password in roughly eight seconds per operation. Optimizing only the
+bcrypt C unit in the complete worker did not bring the upstream
+password-protected status test within its original deadline.
