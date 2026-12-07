@@ -22,13 +22,13 @@ tp install
 paseo --version
 ```
 
-`tp` downloads from the latest [release](https://github.com/maci0/turbopaseo/releases) and checks every file against its `.sha256` asset. It installs into `~/.local` (`TP_PREFIX` overrides that): the release in `opt/turbopaseo/paseo-<version>-<host>/`, a symlink at `bin/paseo`.
+`tp` downloads from the latest [release](https://github.com/maci0/turbopaseo/releases) and checks every file against its `.sha256` asset. It installs into `~/.local` (`TP_PREFIX` overrides that): the release in `opt/turbopaseo/paseo-<version>-porffor-<host>/`, a symlink at `bin/paseo`.
 
 ```
 tp status        # installed release and link target
 tp update        # install the latest release if it is not the installed one
 tp self-update   # replace tp with the latest release's tp-<host>
-tp install dist/paseo-porffor-linux-x64.tar.gz   # a local build
+tp install dist/paseo-0.15.4-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
@@ -89,7 +89,7 @@ Updated 2026-11-13. "IR" means scriptc's frontend accepts the program (`scriptc 
 | Native CLI against the native daemon | n/a | n/a | yes | `daemon status`, `ls`, `provider ls`, `workspace ls`, `terminal ls`: exit 0. State-changing: `workspace create`, `terminal create`, `terminal send-keys`, `terminal capture` (shows the typed command's output), `terminal kill`, `workspace archive` all succeed. Not compared line by line with the Node CLI yet. Known gaps: `paseo daemon config set` fails natively (the CLI compiles the server from its dist JavaScript, where the config walk is untyped); zod's `toJSONSchema` throws natively ([scriptc#3605](https://github.com/vercel-labs/scriptc/issues/3605)), which structured agent output and the MCP tool listing use. |
 | Terminals (`node-pty` replacement) | yes | yes | yes | `native/pty/`: `forkpty` C shim through scriptc FFI with node-pty's `spawn` members. `native/pty/test.sh` passes on Linux (spawn, output, input, resize, kill, reaping, spawn errors). Not wired into Paseo. macOS unverified. |
 | Cross targets (`linux-arm64`, `darwin-x64`, `darwin-arm64`) | no | no | no | not attempted; need the runtime packs and zig |
-| Daemon runtime files (skills, builtin plugins, ONNX voice asset, shell integration, OpenCode bridge, ICU data) | n/a | n/a | yes | `make dist` puts them beside the binaries in `dist/paseo-<version>-<host>/`; a native binary finds them next to `process.execPath`. A copy run from `~/.cache` with `work/`, `native/` and `builds/` hidden in a mount namespace starts its daemon through `paseo daemon start`, answers `daemon status`, `ls` and `provider ls`, and loads all 13 built-in plugins. |
+| Daemon runtime files (skills, builtin plugins, ONNX voice asset, shell integration, OpenCode bridge, ICU data) | n/a | n/a | yes | `make dist` puts them beside the binaries in `dist/paseo-<version>-porffor-<host>/`; a native binary finds them next to `process.execPath`. A copy run from `~/.cache` with `work/`, `native/` and `builds/` hidden in a mount namespace starts its daemon through `paseo daemon start`, answers `daemon status`, `ls` and `provider ls`, and loads all 13 built-in plugins. |
 | Benchmarks | n/a | n/a | dev build | [docs/performance.md](docs/performance.md). Two changes: the zod patch (13 to 17% fewer instructions and 41% less memory to load the protocol schemas) and loading the daemon client on first connection. A dev CLI command that does not connect now takes 1.02 G instructions instead of 6.08 G (Node: 1.33 G); one that connects takes 5.27 G instead of 6.15 G (Node: 3.34 G). The idle native daemon spends 56% of its CPU in cycle-collector passes over long-lived untyped objects; cause not found. Release builds not measured yet. |
 
 ### Native stand-ins

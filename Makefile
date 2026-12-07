@@ -241,10 +241,13 @@ porffor-worker-c: porffor-build porffor-xterm
 .PHONY: porffor-dist porffor-package
 .NOTPARALLEL: porffor-dist
 dist: porffor-dist
-porffor-dist: porffor-cli porffor-supervisor porffor-worker
+porffor-dist: porffor-cli porffor-supervisor porffor-worker tp
 	$(MAKE) porffor-package
+	cp "$(BUILD_DIR)/tp-$(HOST_NAME)" "$(DIST_DIR)/"
+	cd "$(DIST_DIR)" && sha256sum "tp-$(HOST_NAME)" > "tp-$(HOST_NAME).sha256"
 
-PORFFOR_PACKAGE_NAME := paseo-porffor-$(HOST_NAME)
+PASEO_VERSION = $(shell $(NODE) -p 'require(process.argv[1]).version' "$(PASEO)/packages/server/package.json")
+PORFFOR_PACKAGE_NAME = paseo-$(PASEO_VERSION)-porffor-$(HOST_NAME)
 porffor-package:
 	@mkdir -p "$(DIST_DIR)"
 	@set -eu; \
