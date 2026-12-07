@@ -112,6 +112,7 @@ help:
 	@echo "make porffor-deps     install the pinned CLI and daemon dependencies"
 	@echo "make porffor-cli      link the Porffor CLI"
 	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
+	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             $(DIST_DIR)/$(DIST_NAME).tar.gz and tp-$(HOST_NAME), each with a .sha256"
 	@echo "make work             export the paseo submodule into $(PASEO)"
@@ -249,7 +250,7 @@ daemon-prep: paseo-build
 
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
-.PHONY: porffor-deps porffor-cli porffor-cli-c porffor-supervisor
+.PHONY: porffor-deps porffor-cli porffor-cli-c porffor-supervisor porffor-worker-c
 
 # tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
@@ -278,6 +279,10 @@ porffor-supervisor: paseo-build
 porffor-cli-c: paseo-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo-cli.c"
+
+porffor-worker-c: paseo-build
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
 
 # A native daemon reads its runtime files from its own directory, never from
 # the build tree (import.meta.url is a build-machine path in a native binary):

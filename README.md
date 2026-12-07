@@ -77,8 +77,15 @@ property accesses, avoiding repeated walks on deeply nested expressions.
 
 `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
-needs a working daemon worker to serve requests. CLI and daemon parity is
-still in progress. The status below describes the earlier scriptc builds.
+needs a working daemon worker to serve requests. `make porffor-worker-c`
+generates C for that worker. The C generation check completed on Linux x64
+with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
+
+The native CLI's foundation test currently fails on `paseo --version`
+because the compiled CLI attempts to load Ajv through a computed
+`require()`. The supervisor also needs to launch a separate native worker.
+The full Paseo suite has yet to pass with the native binaries. The status
+below describes the earlier scriptc builds.
 
 ## Status
 
