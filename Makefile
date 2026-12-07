@@ -221,6 +221,12 @@ porffor-regexp-check:
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/regexp-smoke.mjs" -o "$(BUILD_DIR)/porffor/regexp-smoke"
 	"$(BUILD_DIR)/porffor/regexp-smoke"
 
+.PHONY: porffor-event-loop-delay-check
+porffor-event-loop-delay-check:
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/event-loop-delay-smoke.mjs" -o "$(BUILD_DIR)/porffor/event-loop-delay-smoke"
+	"$(BUILD_DIR)/porffor/event-loop-delay-smoke"
+
 porffor-terminal-worker: porffor-build porffor-xterm $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/terminal/terminal-worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-terminal-worker"
 	cp -R "$(PASEO)/packages/server/src/terminal/shell-integration" "$(BUILD_DIR)/porffor/"

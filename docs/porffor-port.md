@@ -167,3 +167,11 @@ With those paths selected in a selective native relink, bootstrap
 initialized agent storage, registered the MCP route, and bound the main
 HTTP socket. A TypeError during the post-listen initialization still
 prevents the supervisor from reporting readiness.
+
+The post-listen exception came from `monitorEventLoopDelay` while Paseo
+initialized WebSocket runtime metrics. Porffor's `node:perf_hooks` did
+not export that function. The compiler patch adds an unreferenced timer
+and a bounded delay histogram. The native probe
+`make porffor-event-loop-delay-check` captured a deliberate stall and
+verified that disabling and resetting the monitor work. Full daemon
+readiness still needs verification with the rebuilt runtime.
