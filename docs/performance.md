@@ -75,6 +75,19 @@ Porffor used 16.37 s of CPU without the execution index and 110 ms with it.
 Node used 12.17 s and 67 ms. Each value is the median of three runs of the
 same query. The unindexed fixture drops only the execution index.
 
+The end-to-end Node comparison ran stock npm Paseo and the merged checkout
+with the same new Expo export on the same host. Startup and CLI values are
+medians of three runs. Both served the same 2,860,112-byte Brotli asset.
+
+| Workload | Stock Node | Merged Node |
+| --- | ---: | ---: |
+| Daemon start CPU | 14.78 s | 13.11 s |
+| Daemon status CPU, stopped | 1.15 s | 2.32 s |
+| Daemon status CPU, running | 1.47 s | 1.48 s |
+| Idle daemon CPU over 10 s | 380 ms | 140 ms |
+| Daemon process-tree RSS | 669 MB | 679 MB |
+| Serve Brotli 100 times, CPU | 4.17 s | 3.93 s |
+
 ## Historical Scriptc measurements
 
 Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).
