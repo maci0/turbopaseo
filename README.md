@@ -69,16 +69,16 @@ The four targets and the runtime packs they need are in [docs/targets.md](docs/t
 the compiler command and `PORFFOR_OPT` to select the optimization level
 (default `-O0`).
 
-`make porffor-cli-c` builds the pinned Paseo workspace packages and submits
-the CLI entry point to Porffor.
-For that check, use Porffor revision
-`09fd45a0898e845950c883cbe124c1d7b883f96e` with
-`patches/porffor/member-expression-traversal.patch` applied in the Porffor
+Install the workspace dependencies in `work/paseo` before building the CLI
+or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
+with `patches/porffor/member-expression-traversal.patch` applied in its
 checkout. The patch reuses the transformed receiver when lowering chained
-property accesses, avoiding repeated walks on deeply nested expressions. Install the workspace dependencies in
-`work/paseo` first. This target is a compiler check, and native CLI and daemon
-parity is still in progress. The build instructions and status below describe
-the earlier scriptc builds.
+property accesses, avoiding repeated walks on deeply nested expressions.
+
+`make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
+`make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
+needs a working daemon worker to serve requests. CLI and daemon parity is
+still in progress. The status below describes the earlier scriptc builds.
 
 ## Status
 

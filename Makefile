@@ -109,6 +109,8 @@ help:
 	@echo "make <name>           one target (make list)"
 	@echo "make daemon           host daemon ($(BUILD_DIR)/paseo-daemon-$(HOST_NAME), with lib/ and assets/ beside it)"
 	@echo "make tp               Porffor install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
+	@echo "make porffor-cli      link the Porffor CLI"
+	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             $(DIST_DIR)/$(DIST_NAME).tar.gz and tp-$(HOST_NAME), each with a .sha256"
 	@echo "make work             export the paseo submodule into $(PASEO)"
@@ -247,13 +249,21 @@ daemon-prep: paseo-build
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
 # tp is compiled directly by Porffor from its TypeScript entry point.
-.PHONY: porffor-cli-c
+.PHONY: porffor-cli porffor-cli-c porffor-supervisor
 
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
 
 $(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
 	mkdir -p "$(BUILD_DIR)"
 	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
+
+porffor-cli: paseo-build
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo"
+
+porffor-supervisor: paseo-build
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/server/scripts/supervisor-entrypoint.ts -o "$(BUILD_DIR)/porffor/paseo-daemon"
 
 # Exercise the real CLI entry point through Porffor's module resolver and
 # code generator. The Paseo workspace dependencies must already be installed.
