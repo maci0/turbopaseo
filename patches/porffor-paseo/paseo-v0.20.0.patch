@@ -7707,6 +7707,19 @@ index 00000000..01bdfa9f
 +    }
 +  }
 +}
+diff --git a/packages/server/src/server/agent/directory.test.ts b/packages/server/src/server/agent/directory.test.ts
+index 647db9ae..5d42484a 100644
+--- a/packages/server/src/server/agent/directory.test.ts
++++ b/packages/server/src/server/agent/directory.test.ts
+@@ -58,7 +58,7 @@ beforeEach(async () => {
+     projectStored: (record) =>
+       buildStoredAgentPayload(record, ["codex"], (_provider, own) => own ?? {}),
+     isProviderVisible: () => true,
+-    isStoredProviderAvailable: () => true,
++    registeredProviders: () => ["codex"],
+   });
+ });
+ 
 diff --git a/packages/server/src/server/agent/directory.ts b/packages/server/src/server/agent/directory.ts
 index 1f3b88df..eeb4bb69 100644
 --- a/packages/server/src/server/agent/directory.ts
@@ -12362,20 +12375,13 @@ index 2aa9cb2d..712d24e3 100644
    const sort: SortSpec<Key>[] = [{ key: "updated_at", direction: "desc" }];
  
 diff --git a/packages/server/src/server/pagination/sortable-pager.ts b/packages/server/src/server/pagination/sortable-pager.ts
-index cc3cbb37..0b711a6b 100644
+index cc3cbb37..837ea433 100644
 --- a/packages/server/src/server/pagination/sortable-pager.ts
 +++ b/packages/server/src/server/pagination/sortable-pager.ts
-@@ -38,17 +38,154 @@ export class SortablePager<TItem, K extends string> {
+@@ -38,6 +38,156 @@ export class SortablePager<TItem, K extends string> {
      return deduped.length > 0 ? deduped : [...this.config.defaultSort];
    }
  
--  compare(left: TItem, right: TItem, sort: readonly SortSpec<K>[]): number {
--    for (const spec of sort) {
--      const leftValue = this.config.getSortValue(left, spec.key);
--      const rightValue = this.config.getSortValue(right, spec.key);
--      const base = compareValues(leftValue, rightValue);
--      if (base === 0) {
--        continue;
 +  sorted(
 +    items: readonly TItem[],
 +    sort: readonly SortSpec<K>[],
@@ -12466,10 +12472,8 @@ index cc3cbb37..0b711a6b 100644
 +        rows.sort(compare);
 +        rows.length = limit;
 +        boundary = rows[limit - 1];
-       }
--      return spec.direction === "asc" ? base : -base;
-     }
--    return this.config.getId(left).localeCompare(this.config.getId(right));
++      }
++    }
 +    return {
 +      complete: boundary === undefined && rows.length <= limit,
 +      items: rows
@@ -12526,10 +12530,12 @@ index cc3cbb37..0b711a6b 100644
 +      },
 +      incremental && !hasInvalidNumber,
 +    );
-   }
- 
-   compareWithCursor(item: TItem, cursor: DecodedCursor<K>, sort: readonly SortSpec<K>[]): number {
-@@ -73,6 +210,42 @@ export class SortablePager<TItem, K extends string> {
++  }
++
+   compare(left: TItem, right: TItem, sort: readonly SortSpec<K>[]): number {
+     for (const spec of sort) {
+       const leftValue = this.config.getSortValue(left, spec.key);
+@@ -73,6 +223,42 @@ export class SortablePager<TItem, K extends string> {
    }
  }
  
@@ -13685,7 +13691,7 @@ index a2bcdc7b..f684d6c5 100644
      (await client.getCheckoutDiff(cwd, { mode: "base", baseRef: conflictingRef })).error?.message,
    ).toContain("Base ref mismatch");
 diff --git a/packages/server/src/server/workspace-directory.test.ts b/packages/server/src/server/workspace-directory.test.ts
-index 26f0a507..570ff48b 100644
+index 26f0a507..896aea5f 100644
 --- a/packages/server/src/server/workspace-directory.test.ts
 +++ b/packages/server/src/server/workspace-directory.test.ts
 @@ -79,49 +79,68 @@ class WorkspaceStatus {
@@ -13878,6 +13884,24 @@ index 26f0a507..570ff48b 100644
  interface AgentState {
    id: string;
    status: AgentSnapshotPayload["status"];
+@@ -1199,7 +1282,7 @@ test("prompt recency reads archived records without projecting agents or exposin
+       projectLive: unexpectedProjection,
+       projectStored: unexpectedProjection,
+       isProviderVisible: () => false,
+-      isStoredProviderAvailable: () => false,
++      registeredProviders: () => [],
+     });
+     expect(await directory.workspaceLastUserMessageTimes()).toEqual(
+       new Map([["w", "2026-03-04T00:00:00.000Z"]]),
+@@ -1280,7 +1363,7 @@ test("scoped descriptor builds allocate independently of archived history", asyn
+       projectStored: (record) =>
+         buildStoredAgentPayload(record, ["codex"], (_provider, own) => own ?? {}),
+       isProviderVisible: () => true,
+-      isStoredProviderAvailable: () => true,
++      registeredProviders: () => ["codex"],
+     });
+     const directory = new WorkspaceDirectory({
+       getArchivingAt: () => null,
 diff --git a/packages/server/src/server/workspace-directory.ts b/packages/server/src/server/workspace-directory.ts
 index 8fe69995..d3d3a6c0 100644
 --- a/packages/server/src/server/workspace-directory.ts
