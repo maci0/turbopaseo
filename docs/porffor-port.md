@@ -145,3 +145,12 @@ atomic copy and pruning logic as the Node worker. The eight runtime copy
 tests passed with the standard build umask. The real native terminal wire
 check also passed from a staged copy after its original distribution was
 moved aside.
+
+`make dist` now builds a Porffor candidate archive with the CLI,
+supervisor, daemon worker, terminal worker, PTY library and runtime
+assets. The layout follows the executable-relative approach from
+Paseo Bun and the public dsh-bun sidecar build. Archive generation,
+SHA-256 verification, and the extracted CLI version passed using the
+available binaries. A native version probe also resolved the version
+from metadata beside its executable. The archive is a candidate until the
+real daemon and the full parity suite pass.

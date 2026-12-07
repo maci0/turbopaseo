@@ -51,7 +51,7 @@ make paseo-check   # the patched tree still typechecks, builds and runs under No
 make host
 ```
 
-`make host` writes `builds/paseo-<host>`, for example `builds/paseo-linux-x64` on x86-64 Linux. `make dist` builds the CLI, the daemon and `tp`, and writes the release files: `dist/paseo-<version>-<host>.tar.gz` and `dist/tp-<host>`, each with a `.sha256`. `NODE_ISLANDS=off` is the default, so a package that scriptc cannot lower fails the build.
+`make host` writes `builds/paseo-<host>`, for example `builds/paseo-linux-x64` on x86-64 Linux. `make scriptc-dist` builds the CLI, the daemon and `tp`, and writes the earlier release layout: `dist/paseo-<version>-<host>.tar.gz` and `dist/tp-<host>`, each with a `.sha256`. `NODE_ISLANDS=off` is the default, so a package that scriptc cannot lower fails the build.
 
 ```
 make list            # linux and darwin, x86_64 and aarch64
@@ -87,7 +87,8 @@ with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
 
 The native CLI passed Paseo's foundation test and matched eight recorded Node
 CLI cases. The supervisor launches a sibling `paseo-worker` over IPC and
-passed a readiness check with a worker fixture. See the
+passed a readiness check with a worker fixture. `make dist` stages the current
+Porffor binaries and executable-relative assets as a candidate archive. See the
 [porting methodology and test status](docs/porffor-port.md). The status below
 describes the earlier scriptc builds.
 

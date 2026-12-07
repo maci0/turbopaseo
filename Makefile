@@ -118,7 +118,8 @@ help:
 	@echo "make porffor-worker    link the Porffor daemon worker"
 	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
-	@echo "make dist             $(DIST_DIR)/$(DIST_NAME).tar.gz and tp-$(HOST_NAME), each with a .sha256"
+	@echo "make dist             Porffor archive and checksum in $(DIST_DIR)"
+	@echo "make scriptc-dist     earlier scriptc archive and installer"
 	@echo "make work             export the paseo submodule into $(PASEO)"
 	@echo "make source-patches   apply $(PATCH_DIR)/paseo onto $(PASEO)"
 	@echo "make patches          apply $(PATCH_DIR) onto $(PASEO)/node_modules"
@@ -325,10 +326,38 @@ porffor-terminal-check: porffor-terminal-worker
 
 porffor-worker: porffor-build porffor-terminal-worker
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
+	cp "$(PASEO)/packages/server/package.json" "$(BUILD_DIR)/porffor/"
 
 porffor-worker-c: porffor-build porffor-xterm
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
+
+# Stage Porffor artifacts and assets together, as the supervisor and native
+# extensions resolve siblings from their executable directory.
+.PHONY: porffor-dist porffor-package scriptc-dist
+.NOTPARALLEL: porffor-dist
+dist: porffor-dist
+porffor-dist: porffor-cli porffor-supervisor porffor-worker
+	$(MAKE) porffor-package
+
+PORFFOR_PACKAGE_NAME := paseo-porffor-$(HOST_NAME)
+porffor-package:
+	@mkdir -p "$(DIST_DIR)"
+	@set -eu; \
+	  stage=$$(mktemp -d "$(DIST_DIR)/.porffor-package.XXXXXX"); \
+	  trap 'rm -rf "$$stage"' EXIT; \
+	  dest="$$stage/$(PORFFOR_PACKAGE_NAME)"; \
+	  mkdir -p "$$dest/assets" "$$dest/opencode/v2"; \
+	  cp $(addprefix "$(BUILD_DIR)/porffor/",paseo paseo-daemon paseo-worker paseo-terminal-worker $(PORFFOR_PTY_LIB)) "$$dest/"; \
+	  cp -R "$(SERVER_DIST)/builtin-plugins" "$(SERVER_DIST)/skills" "$(SERVER_DIST)/terminal/shell-integration" "$$dest/"; \
+	  cp "$(SERVER_DIST)/server/speech/providers/local/sherpa/assets/silero_vad.onnx" "$$dest/assets/"; \
+	  cp "$(OPENCODE_DIST)/bridge-plugin.bundle.mjs" "$$dest/opencode/"; \
+	  cp "$(OPENCODE_DIST)/v2/bridge-plugin.bundle.mjs" "$(OPENCODE_DIST)/v2/state.mjs" "$$dest/opencode/v2/"; \
+	  cp "$(PASEO)/LICENSE" "$(PASEO)/packages/server/package.json" "$$dest/"; \
+	  cd "$$stage"; \
+	  tar -czf "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME)"; \
+	  sha256sum "$(PORFFOR_PACKAGE_NAME).tar.gz" > "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256"; \
+	  mv "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256" "$(DIST_DIR)/"
 
 # A native daemon reads its runtime files from its own directory, never from
 # the build tree (import.meta.url is a build-machine path in a native binary):
@@ -365,7 +394,7 @@ $(BUILD_DIR)/paseo-daemon-$(HOST_NAME): FORCE daemon-prep
 # peaks above 60 GB in its LLVM step.
 PASEO_VERSION = $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' $(SRC)/package.json)
 DIST_NAME = paseo-$(PASEO_VERSION)-$(HOST_NAME)
-dist:
+scriptc-dist:
 	$(MAKE) $(HOST_NAME) daemon tp
 	rm -rf $(DIST_DIR)/$(DIST_NAME) $(DIST_DIR)/$(DIST_NAME).tar.gz $(DIST_DIR)/$(DIST_NAME).tar.gz.sha256
 	cp $(BUILD_DIR)/tp-$(HOST_NAME) $(DIST_DIR)/
@@ -381,7 +410,7 @@ dist:
 
 clean:
 	rm -f $(foreach row,$(TARGETS),$(BUILD_DIR)/$(word 4,$(call fields,$(row)))) $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
-	rm -rf $(addprefix $(BUILD_DIR)/,$(DAEMON_RUNTIME)) $(DIST_DIR)
+	rm -rf $(addprefix $(BUILD_DIR)/,$(DAEMON_RUNTIME)) "$(BUILD_DIR)/porffor" $(DIST_DIR)
 
 # Removes the work tree's ignored build state (node_modules, dist/) only; the
 # submodule's tracked and untracked source stays.
