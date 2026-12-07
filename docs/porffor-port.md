@@ -60,3 +60,25 @@ failures and one skip. The command classification and endpoint description
 fixes brought their two focused suites to 26/26. The initial run also found
 daemon lifecycle timeouts and plugin scaffold failures in the CLI-only
 dependency install. Those results still need a full workspace rerun.
+
+## Native build and packaging constraints
+
+The first native worker build was killed at the environment's 16 GiB memory
+limit while compiling C. The validator generator now emits batches of 24
+validators, retaining the existing export names and dispatch table. In the
+CLI C output, the largest validator unit fell from roughly 70 MiB to
+16 MiB. This measures translation-unit size. It does not establish the peak
+memory or runtime behavior of the finished worker.
+
+The sibling worker launch follows the process and asset layout used by
+[paseo-bun](https://github.com/maci0/paseo-bun/blob/main/docs/bun.md).
+Porffor's pinned runtime lacks Node-API addon loading and accepts only
+compile-time-known code in `node:vm`. Terminal and plugin parity therefore
+require explicit coverage of PTY I/O, resize, shutdown, and the installed
+plugin lifecycle. A passing supervisor fixture covers IPC and process
+launch, with the full server behavior still to verify.
+
+The split validators passed all 879 protocol tests with
+`npm test --workspace=@getpaseo/protocol -- --maxWorkers=1 --testTimeout=15000`
+under Node. The serial retry accommodated cold imports while the native
+compiler was active.
