@@ -309,7 +309,7 @@ $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB): $(ROOT)/native/pty/pty.c
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(CC) -std=c11 -O2 -Wall -Wextra -pthread -fPIC $(PORFFOR_PTY_LINK) "$<" $(PORFFOR_PTY_LIBS) -o "$@"
 
-.PHONY: porffor-terminal-worker porffor-pty-check porffor-xterm
+.PHONY: porffor-terminal-worker porffor-terminal-check porffor-pty-check porffor-xterm
 porffor-xterm:
 	$(NODE) "$(PASEO)/node_modules/typescript/bin/tsc" -p "$(ROOT)/native/xterm/tsconfig.json" --noEmit false --outDir "$(BUILD_DIR)/porffor/xterm"
 porffor-pty-check: $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
@@ -319,6 +319,9 @@ porffor-pty-check: $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
 porffor-terminal-worker: porffor-build porffor-xterm $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/terminal/terminal-worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-terminal-worker"
 	cp -R "$(PASEO)/packages/server/src/terminal/shell-integration" "$(BUILD_DIR)/porffor/"
+
+porffor-terminal-check: porffor-terminal-worker
+	cd "$(PASEO)" && $(NODE) --import tsx "$(ROOT)/scripts/porffor-terminal-check.mjs" "$(BUILD_DIR)/porffor/paseo-terminal-worker"
 
 porffor-worker: porffor-build porffor-terminal-worker
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
