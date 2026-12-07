@@ -52,7 +52,10 @@ The completion gate is a clean replay, the full pinned Paseo suite, and
 end-to-end tests that exercise the shipped native CLI and daemon. Run the
 original suite with `npm test` in `work/paseo` for the baseline. Exercise the
 same CLI and daemon scenarios with the Porffor artifacts and verify that the
-test processes use those artifacts. The native gate also requires zero
+test processes use those artifacts. For a focused native check, run
+`python3 scripts/porffor-daemon-check.py /path/to/installed/paseo`. It uses
+an isolated home and checks daemon readiness, status, agent and provider
+listing, and shutdown. The native gate also requires zero
 runtime fallbacks to Node or scriptc and zero stubs. The default-built CLI
 matched the eight initial recordings. Changing one recorded result made the
 replay exit with status 1. The full suite has yet to pass with Porffor.
