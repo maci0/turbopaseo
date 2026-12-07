@@ -1,12 +1,9 @@
 # Native Paseo builds.
 .DEFAULT_GOAL := porffor-cli
 #
-# `make` builds the Porffor CLI. The earlier scriptc host and cross targets
-# are available explicitly.
-#
 # Two submodules: paseo/ is upstream Paseo, pristine at its release tag;
 # work/paseo is the working tree (branch turbopaseo of the fork), that tag plus
-# our source edits, where node_modules patches apply, npm installs and scriptc
+# our source edits, where node_modules patches apply, npm installs and Porffor
 # compiles. patches/paseo/source.patch holds the same edits as a diff.
 # Outputs land in builds/ and dist/. Paseo's own patches stay in paseo/patches.
 
@@ -17,42 +14,13 @@ PASEO := $(WORK_DIR)/paseo
 PATCH_DIR := $(ROOT)/patches
 BUILD_DIR := $(ROOT)/builds
 DIST_DIR := $(ROOT)/dist
-# scriptc reads the tsconfig.json nearest the entry. The entry is a copy of
-# native/entries/cli, placed in packages/cli/native: its tsconfig maps the
-# packages that cannot run natively onto the stand-ins under native/ (ws so
-# far) and leaves Paseo's own packages/cli/tsconfig.json for Node builds.
-# The repo-root tsconfig pulls in the React Native app and fails unrelated files.
-NATIVE_DIR := $(ROOT)/native
-ENTRY_SRC := $(NATIVE_DIR)/entries/cli
-COMPILE_DIR := $(PASEO)/packages/cli/native
-ENTRY := index.ts
-
 PORF ?= porf
 PORFFOR_OPT ?= -O0
 PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT) -j=1 --compress-data
-
-SCRIPTC ?= $(ROOT)/.scratch/scriptc-tool/node_modules/.bin/scriptc
 NPM ?= npm
-ZIG ?= zig
 NODE ?= node
 
-SCRIPTC_VERSION := 0.4.10
-
-# The daemon builds for the host only. Its entry is a copy of
-# native/entries/daemon in packages/server/native, with a tsconfig generated
-# from tsconfig.template.json: @SCRIPTC_SHIMS@ becomes the directory of
-# declaration shims inside the scriptc compiler package.
-DAEMON_ENTRY_SRC := $(NATIVE_DIR)/entries/daemon
-DAEMON_COMPILE_DIR := $(PASEO)/packages/server/native
-SCRIPTC_SHIMS ?= $(ROOT)/.scratch/scriptc-tool/node_modules/@scriptc/cli-linux-x64-gnu/dist/lib/declarations/shims
-BUN ?= bun
-PATCHELF ?= patchelf
-# Stand-ins that type-check against Paseo's node_modules through a symlink.
-NATIVE_LINKED := claude-sdk express highlight opencode-sdk pino
-OPTIMIZATION ?= release
-NODE_ISLANDS ?= off
-
-# Host triple used when SCRIPTC_TARGET is unset. Override if uname is wrong.
+# Host platform for archive and installer names.
 UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
 ifeq ($(UNAME_S),Linux)
@@ -83,34 +51,19 @@ ifndef HOST_TARGET
   $(error unsupported host $(UNAME_S)/$(UNAME_M); set HOST_TARGET and HOST_NAME)
 endif
 
-# name|SCRIPTC_TARGET|runtime-pack-suffix|output-filename
-# An empty runtime suffix means the installed compiler already carries that
-# pack. Other rows need @scriptc/runtime-<suffix> plus zig.
-# macOS and Linux, x86_64 and aarch64. The host row uses the runtime bundled
-# with the compiler for this machine. The other three need a runtime pack and zig.
-TARGETS := \
-  linux-x64|x86_64-linux-gnu|-|paseo-linux-x64 \
-  linux-arm64|aarch64-linux-gnu|linux-arm64-gnu|paseo-linux-arm64 \
-  darwin-x64|x86_64-apple-darwin|darwin-x64|paseo-darwin-x64 \
-  darwin-arm64|aarch64-apple-darwin|darwin-arm64|paseo-darwin-arm64
+.PHONY: help host daemon tp dist FORCE work source-patches source-patch patches paseo-build paseo-deps paseo-check clean distclean
 
-fields = $(subst |, ,$(1))
-TARGET_NAMES := $(foreach row,$(TARGETS),$(word 1,$(call fields,$(row))))
+host: porffor-cli
 
-.PHONY: help host all daemon daemon-prep tp dist $(TARGET_NAMES) FORCE work source-patches source-patch patches paseo-build paseo-deps paseo-check clean distclean list
-
-host: $(HOST_NAME)
+daemon: porffor-supervisor porffor-worker
 
 help:
 	@echo "host binary:  $(HOST_NAME)  ($(HOST_TARGET))"
-	@echo "entry:        $(COMPILE_DIR)/$(ENTRY)"
 	@echo "output dir:   $(BUILD_DIR)"
 	@echo
 	@echo "make                  Porffor CLI ($(BUILD_DIR)/porffor/paseo)"
-	@echo "make host             scriptc host executable ($(BUILD_DIR)/paseo-$(HOST_NAME)*)"
-	@echo "make all              every executable target"
-	@echo "make <name>           one target (make list)"
-	@echo "make daemon           host daemon ($(BUILD_DIR)/paseo-daemon-$(HOST_NAME), with lib/ and assets/ beside it)"
+	@echo "make host             link the Porffor CLI"
+	@echo "make daemon           link the Porffor supervisor, daemon and terminal worker"
 	@echo "make tp               Porffor install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
 	@echo "make porffor-deps     install the pinned CLI and daemon dependencies"
 	@echo "make porffor-cli      link the Porffor CLI"
@@ -119,7 +72,6 @@ help:
 	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             Porffor archive and checksum in $(DIST_DIR)"
-	@echo "make scriptc-dist     earlier scriptc archive and installer"
 	@echo "make work             export the paseo submodule into $(PASEO)"
 	@echo "make source-patches   apply $(PATCH_DIR)/paseo onto $(PASEO)"
 	@echo "make patches          apply $(PATCH_DIR) onto $(PASEO)/node_modules"
@@ -130,13 +82,6 @@ help:
 	@echo "make clean            delete the executables in $(BUILD_DIR)"
 	@echo "make distclean        also delete the work tree's node_modules and build output"
 	@echo
-	@echo "OPTIMIZATION=$(OPTIMIZATION)  NODE_ISLANDS=$(NODE_ISLANDS)  SCRIPTC=$(SCRIPTC)"
-
-list:
-	@printf '%-24s %-28s %s\n' NAME TARGET OUTPUT
-	@$(foreach row,$(TARGETS),printf '%-24s %-28s %s\n' '$(word 1,$(call fields,$(row)))' '$(word 2,$(call fields,$(row)))' '$(word 4,$(call fields,$(row)))';)
-
-all: $(TARGET_NAMES)
 
 # The working tree is the work/paseo submodule. Its branch starts at the commit
 # paseo/ is pinned to, so `git -C $(PASEO) diff $$(git -C $(SRC) rev-parse HEAD)`
@@ -189,9 +134,7 @@ paseo-deps: source-patches
 	$(MAKE) patches
 	$(MAKE) paseo-build
 
-# The workspace packages scriptc compiles from their dist/ JavaScript, and the
-# server, whose build output holds the daemon's runtime files. Native builds run
-# this first so dist/ matches the patched source.
+# Build the workspace packages and the daemon runtime assets from patched source.
 paseo-build:
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/protocol
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/relay
@@ -209,51 +152,6 @@ paseo-check: source-patches patches
 	@echo 'paseo-check: typecheck, build, node CLI --help and --version passed'
 
 FORCE:
-
-define compile_target
-$(word 1,$(call fields,$(1))): $(BUILD_DIR)/$(word 4,$(call fields,$(1)))
-
-# Always invoked: scriptc keeps its own build cache and decides what is stale.
-$(BUILD_DIR)/$(word 4,$(call fields,$(1))): FORCE paseo-build
-	@mkdir -p $(BUILD_DIR) $(COMPILE_DIR)
-	cp $(ENTRY_SRC)/index.ts $(ENTRY_SRC)/tsconfig.json $(COMPILE_DIR)/
-	@test -x "$$$$(command -v $(SCRIPTC))" || { echo 'scriptc is not on PATH; set SCRIPTC=' >&2; exit 1; }
-	$$(if $(filter-out -,$(word 3,$(call fields,$(1)))), \
-	  test -d $(PASEO)/node_modules/@scriptc/runtime-$(word 3,$(call fields,$(1))) || { \
-	    echo 'missing @scriptc/runtime-$(word 3,$(call fields,$(1)))@$(SCRIPTC_VERSION)' >&2; \
-	    echo '  cd work/paseo && npm install --save-dev @scriptc/runtime-$(word 3,$(call fields,$(1)))@$(SCRIPTC_VERSION)' >&2; \
-	    exit 1; }; \
-	  test -x "$$$$(command -v $(ZIG))" || { echo 'zig is required to link $(word 2,$(call fields,$(1)))' >&2; exit 1; }; \
-	)
-	cd $(COMPILE_DIR) && SCRIPTC_TARGET='$(word 2,$(call fields,$(1)))' \
-	  $(SCRIPTC) build $(ENTRY) \
-	    -o $(BUILD_DIR)/$(word 4,$(call fields,$(1))) \
-	    --optimization $(OPTIMIZATION) \
-	    --no-keep-llvm \
-	    --node-islands=$(NODE_ISLANDS)
-endef
-
-$(foreach row,$(TARGETS),$(eval $(call compile_target,$(row))))
-
-# Everything the daemon compile reads besides Paseo itself: the symlinks the
-# stand-ins resolve packages through, the two C shims, the Claude SDK
-# declaration copies, the entry files, and one FFI manifest (scriptc takes one
-# --ffi; scripts/merge-ffi.ts joins the pty and sherpa manifests).
-daemon-prep: paseo-build
-	@test -d $(PASEO)/node_modules || { echo 'run make paseo-deps first' >&2; exit 1; }
-	@test -f $(SCRIPTC_SHIMS)/hono-node-server/v2.ts || { echo 'SCRIPTC_SHIMS=$(SCRIPTC_SHIMS) has no hono-node-server/v2.ts' >&2; exit 1; }
-	@set -e; for name in $(NATIVE_LINKED); do ln -sfn ../../work/paseo/node_modules $(NATIVE_DIR)/$$name/node_modules; done
-	ln -sfn ../../work/paseo/packages/highlight/src $(NATIVE_DIR)/highlight/paseo-src
-	$(NATIVE_DIR)/pty/build.sh
-	$(NATIVE_DIR)/sherpa/build.sh
-	$(NATIVE_DIR)/claude-sdk/sync-types.sh
-	$(NATIVE_DIR)/opencode-sdk/sync-types.sh
-	@mkdir -p $(DAEMON_COMPILE_DIR)
-	cp $(DAEMON_ENTRY_SRC)/index.ts $(NATIVE_DIR)/sherpa/speech-worker.ts $(DAEMON_COMPILE_DIR)/
-	sed 's#@SCRIPTC_SHIMS@#$(SCRIPTC_SHIMS)#' $(DAEMON_ENTRY_SRC)/tsconfig.template.json > $(DAEMON_COMPILE_DIR)/tsconfig.json
-	$(BUN) $(ROOT)/scripts/merge-ffi.ts $(DAEMON_COMPILE_DIR)/ffi.json $(NATIVE_DIR)/pty/ffi.json $(NATIVE_DIR)/sherpa/ffi.json
-
-daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
 .PHONY: porffor-deps porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker porffor-worker-c
 
@@ -340,7 +238,7 @@ porffor-worker-c: porffor-build porffor-xterm
 
 # Stage Porffor artifacts and assets together, as the supervisor and native
 # extensions resolve siblings from their executable directory.
-.PHONY: porffor-dist porffor-package scriptc-dist
+.PHONY: porffor-dist porffor-package
 .NOTPARALLEL: porffor-dist
 dist: porffor-dist
 porffor-dist: porffor-cli porffor-supervisor porffor-worker
@@ -365,58 +263,12 @@ porffor-package:
 	  sha256sum "$(PORFFOR_PACKAGE_NAME).tar.gz" > "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256"; \
 	  mv "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256" "$(DIST_DIR)/"
 
-# A native daemon reads its runtime files from its own directory, never from
-# the build tree (import.meta.url is a build-machine path in a native binary):
-#   icudt78l.dat     ICU data, written by scriptc beside the binary
-#   lib/             sherpa-onnx libraries, found through RUNPATH $$ORIGIN/lib
-#   assets/          the voice activity model
-#   builtin-plugins/ skills/ shell-integration/ opencode/
-#                    copied from Paseo's own server build output, with its filters
-DAEMON_RUNTIME := icudt78l.dat lib assets builtin-plugins skills shell-integration opencode
 SERVER_DIST := $(PASEO)/packages/server/dist/server
 OPENCODE_DIST := $(SERVER_DIST)/server/agent/providers/opencode
 
-$(BUILD_DIR)/paseo-daemon-$(HOST_NAME): FORCE daemon-prep
-	cd $(DAEMON_COMPILE_DIR) && $(SCRIPTC) build index.ts \
-	    --ffi ffi.json \
-	    -o $@ \
-	    --optimization $(OPTIMIZATION) \
-	    --no-keep-llvm \
-	    --node-islands=$(NODE_ISLANDS)
-	$(PATCHELF) --set-rpath '$$ORIGIN/lib' $@
-	rm -rf $(addprefix $(BUILD_DIR)/,$(filter-out icudt78l.dat,$(DAEMON_RUNTIME)))
-	mkdir -p $(BUILD_DIR)/lib $(BUILD_DIR)/assets $(BUILD_DIR)/opencode/v2
-	cp $(NATIVE_DIR)/sherpa/build/lib/libsherpa-onnx-c-api.so $(NATIVE_DIR)/sherpa/build/lib/libonnxruntime.so $(BUILD_DIR)/lib/
-	cp $(PASEO)/packages/server/src/server/speech/providers/local/sherpa/assets/silero_vad.onnx $(BUILD_DIR)/assets/
-	cp -r $(SERVER_DIST)/builtin-plugins $(SERVER_DIST)/skills $(BUILD_DIR)/
-	cp -r $(SERVER_DIST)/terminal/shell-integration $(BUILD_DIR)/
-	cp $(OPENCODE_DIST)/bridge-plugin.bundle.mjs $(BUILD_DIR)/opencode/
-	cp $(OPENCODE_DIST)/v2/bridge-plugin.bundle.mjs $(OPENCODE_DIST)/v2/state.mjs $(BUILD_DIR)/opencode/v2/
-
-# One relocatable directory: the CLI as paseo, the daemon as paseo-daemon
-# (the native CLI starts the paseo-daemon beside it), DAEMON_RUNTIME and
-# Paseo's LICENSE; then a tarball of it and its SHA-256 sum.
-# The programs build one after another: a release build of the CLI alone
-# peaks above 60 GB in its LLVM step.
-PASEO_VERSION = $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' $(SRC)/package.json)
-DIST_NAME = paseo-$(PASEO_VERSION)-$(HOST_NAME)
-scriptc-dist:
-	$(MAKE) $(HOST_NAME) daemon tp
-	rm -rf $(DIST_DIR)/$(DIST_NAME) $(DIST_DIR)/$(DIST_NAME).tar.gz $(DIST_DIR)/$(DIST_NAME).tar.gz.sha256
-	cp $(BUILD_DIR)/tp-$(HOST_NAME) $(DIST_DIR)/
-	cd $(DIST_DIR) && sha256sum tp-$(HOST_NAME) > tp-$(HOST_NAME).sha256
-	mkdir -p $(DIST_DIR)/$(DIST_NAME)
-	cp $(BUILD_DIR)/paseo-$(HOST_NAME) $(DIST_DIR)/$(DIST_NAME)/paseo
-	cp $(BUILD_DIR)/paseo-daemon-$(HOST_NAME) $(DIST_DIR)/$(DIST_NAME)/paseo-daemon
-	cp -r $(addprefix $(BUILD_DIR)/,$(DAEMON_RUNTIME)) $(DIST_DIR)/$(DIST_NAME)/
-	cp $(SRC)/LICENSE $(DIST_DIR)/$(DIST_NAME)/
-	tar -C $(DIST_DIR) --owner=0 --group=0 --numeric-owner -czf $(DIST_DIR)/$(DIST_NAME).tar.gz $(DIST_NAME)
-	cd $(DIST_DIR) && sha256sum $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256
-	@echo "dist: $(DIST_DIR)/$(DIST_NAME).tar.gz"
-
 clean:
-	rm -f $(foreach row,$(TARGETS),$(BUILD_DIR)/$(word 4,$(call fields,$(row)))) $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
-	rm -rf $(addprefix $(BUILD_DIR)/,$(DAEMON_RUNTIME)) "$(BUILD_DIR)/porffor" $(DIST_DIR)
+	rm -f "$(BUILD_DIR)/tp-$(HOST_NAME)"
+	rm -rf "$(BUILD_DIR)/porffor" "$(DIST_DIR)"
 
 # Removes the work tree's ignored build state (node_modules, dist/) only; the
 # submodule's tracked and untracked source stays.

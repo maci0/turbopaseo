@@ -2,20 +2,13 @@
 
 ![turbopaseo](docs/logo.png)
 
-Native builds of [Paseo](https://github.com/getpaseo/paseo) v0.15.4, compiled with [scriptc](https://scriptc.dev/) 0.4.10.
+A native [Paseo](https://github.com/getpaseo/paseo) v0.15.4 port using Porffor.
 
-Two git submodules: `paseo/` is upstream Paseo pinned to tag `v0.15.4`, kept pristine; `work/paseo/` is the working tree, branch `turbopaseo` of [maci0/paseo](https://github.com/maci0/paseo/tree/turbopaseo): that tag plus the source edits scriptc needs, where npm and scriptc run. The same edits are kept as `patches/paseo/source.patch`. This repo adds those patches, the `node_modules` patches, the native stand-ins, a Makefile for every executable target, and the build docs. Paseo's own patches stay in `paseo/patches`.
-
-```
-paseo/          submodule: upstream Paseo, tag v0.15.4
-patches/        patches this repo applies: paseo/ to Paseo source, the rest to node_modules
-work/paseo/     submodule: maci0/paseo branch turbopaseo, the patched tree where npm and scriptc run
-native/         stand-ins for packages that cannot run natively, and the native entries
-dist/           make dist: paseo-<version>-<host>/ and its .tar.gz (gitignored)
-builds/         native outputs (gitignored)
-tp/             tp, the install manager, compiled with Porffor
-Makefile        host build and cross targets
-```
+`paseo/` pins upstream Paseo. `work/paseo/` contains the fork that Porffor
+builds with the changes in `patches/porffor-paseo/`. Compiler fixes live in
+`patches/porffor/`. Native programs land in `builds/`, and candidate
+archives land in `dist/`. The port is still undergoing daemon and suite
+verification.
 
 ## Install
 
@@ -35,32 +28,11 @@ paseo --version
 tp status        # installed release and link target
 tp update        # install the latest release if it is not the installed one
 tp self-update   # replace tp with the latest release's tp-<host>
-tp install dist/paseo-0.15.4-linux-x64.tar.gz   # a local build
+tp install dist/paseo-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
 `tp` refuses to replace a `bin/paseo` that is not its own symlink, such as an npm-installed Paseo. A running daemon keeps the old binary until `paseo daemon restart`. The native daemon uses `~/.paseo` and port 6767 like Node Paseo, so stop a Node daemon first or pass `--home` to another directory. Tested against a local stand-in for the GitHub releases API (download through a redirect, checksum mismatch, install, update, self-update, remove); a package installed this way runs `daemon config set`, `daemon start`, `status`, `ls`, `provider ls` and `daemon stop` with the repo hidden.
-
-## Earlier scriptc builds
-
-scriptc 0.4.10, Node 24 or newer, and clang. Cross targets also need zig and the matching `@scriptc/runtime-*` pack.
-
-```
-make paseo-deps
-make paseo-check   # the patched tree still typechecks, builds and runs under Node
-make host
-```
-
-`make host` writes `builds/paseo-<host>`, for example `builds/paseo-linux-x64` on x86-64 Linux. `make scriptc-dist` builds the CLI, the daemon and `tp`, and writes the earlier release layout: `dist/paseo-<version>-<host>.tar.gz` and `dist/tp-<host>`, each with a `.sha256`. `NODE_ISLANDS=off` is the default, so a package that scriptc cannot lower fails the build.
-
-```
-make list            # linux and darwin, x86_64 and aarch64
-make linux-arm64     # one cross target
-make all             # those four
-make help
-```
-
-The four targets and the runtime packs they need are in [docs/targets.md](docs/targets.md).
 
 ## Porffor port
 
@@ -89,8 +61,7 @@ The native CLI passed Paseo's foundation test and matched eight recorded Node
 CLI cases. The supervisor launches a sibling `paseo-worker` over IPC and
 passed a readiness check with a worker fixture. `make dist` stages the current
 Porffor binaries and executable-relative assets as a candidate archive. See the
-[porting methodology and test status](docs/porffor-port.md). The status below
-describes the earlier scriptc builds.
+[porting methodology and test status](docs/porffor-port.md). The historical status below records the previous scriptc work.
 
 ## Status
 
