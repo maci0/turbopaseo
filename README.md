@@ -78,7 +78,8 @@ property accesses, avoiding repeated walks on deeply nested expressions.
 `make` defaults to the Porffor CLI. `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
 needs a working daemon worker to serve requests. `make porffor-worker-c`
-generates C for that worker. The C generation check completed on Linux x64
+generates C for that worker. `make porffor-worker` attempts a native link with
+one C compiler process and compressed static data. The C generation check completed on Linux x64
 with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
 
 The native CLI passed Paseo's foundation test and matched eight recorded Node

@@ -29,6 +29,7 @@ ENTRY := index.ts
 
 PORF ?= porf
 PORFFOR_OPT ?= -O0
+PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT) -j=1 --compress-data
 
 SCRIPTC ?= $(ROOT)/.scratch/scriptc-tool/node_modules/.bin/scriptc
 NPM ?= npm
@@ -114,6 +115,7 @@ help:
 	@echo "make porffor-deps     install the pinned CLI and daemon dependencies"
 	@echo "make porffor-cli      link the Porffor CLI"
 	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
+	@echo "make porffor-worker    link the Porffor daemon worker"
 	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             $(DIST_DIR)/$(DIST_NAME).tar.gz and tp-$(HOST_NAME), each with a .sha256"
@@ -252,7 +254,7 @@ daemon-prep: paseo-build
 
 daemon: $(BUILD_DIR)/paseo-daemon-$(HOST_NAME)
 
-.PHONY: porffor-deps porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker-c
+.PHONY: porffor-deps porffor-build porffor-cli porffor-cli-c porffor-supervisor porffor-worker porffor-worker-c
 
 # tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
@@ -289,6 +291,10 @@ porffor-supervisor: porffor-build
 porffor-cli-c: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
 	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) packages/cli/src/index.ts -o "$(BUILD_DIR)/porffor/paseo-cli.c"
+
+porffor-worker: porffor-build
+	mkdir -p "$(BUILD_DIR)/porffor"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
 
 porffor-worker-c: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"

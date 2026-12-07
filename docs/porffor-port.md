@@ -15,13 +15,14 @@ the pinned compiler and compatibility patches. Record using the built Node
 CLI. Replay using the Porffor binary itself.
 
 ```sh
+set -e
 make porffor-deps
 make porffor-cli
 (cd work/paseo && npm run build --workspace=@getpaseo/cli)
 recording=$(mktemp)
+trap 'rm -f "$recording"' EXIT
 python3 scripts/porffor-replay.py record "$recording" work/paseo/packages/cli/bin/paseo
 python3 scripts/porffor-replay.py replay "$recording" builds/porffor/paseo
-rm "$recording"
 ```
 
 Each run starts with an empty temporary home. The replay compares exit status,
