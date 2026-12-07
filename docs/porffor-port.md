@@ -249,3 +249,9 @@ with a worker selectively relinked with the native bcrypt function.
 The same worker accepted a correct password and rejected an incorrect
 password through a native agent-list request. The pinned TypeScript
 compiler passed both server and CLI typechecks.
+
+The final candidate passed all three selected upstream CLI lifecycle
+cases in one run. It also passed the extended installed terminal
+restart and shutdown check with no Node, Bun, or scriptc on `PATH`.
+The Linux x64 archive checksum passed, and its extracted CLI reported
+Paseo 0.15.4. The archive uses the selectively relinked bcrypt worker.
