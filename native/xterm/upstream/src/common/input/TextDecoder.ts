@@ -222,7 +222,7 @@ export class Utf8ToUtf32 {
        * which reduces ASCII performance by ~15%.
        * This trial for ASCII reduces non ASCII performance by ~10% which seems acceptible
        * compared to the gains.
-       * Note that this optimization only takes place for 4 consecutive ASCII chars,
+       * This optimization only takes place for 4 consecutive ASCII chars,
        * for any shorter it bails out. Worst case - all 4 bytes being read but
        * thrown away due to the last being a non ASCII char (-10% performance).
        */

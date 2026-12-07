@@ -4,15 +4,14 @@
 
 A native [Paseo](https://github.com/getpaseo/paseo) v0.20.0 port using Porffor.
 
-`paseo/` pins upstream Paseo. `work/paseo/` pins the same upstream release and receives the changes in
-`patches/porffor-paseo/` during the build. Compiler fixes live in
-`patches/porffor/`. Native programs land in `builds/`, and candidate
-archives land in `dist/`. The port is still undergoing daemon and suite
-verification.
+Both submodules pin the same upstream release. Builds apply
+`patches/porffor-paseo/` to `work/paseo/` and use the compiler fixes in
+`patches/porffor/`. Native binaries go to `builds/`, candidate archives to
+`dist/`. Daemon and suite verification remain open.
 
 ## Install
 
-No release is published yet, so the download below does not work until the first one is.
+The download requires a published release. None is available yet.
 
 ```
 mkdir -p ~/.local/bin
@@ -22,7 +21,10 @@ tp install
 paseo --version
 ```
 
-`tp` downloads from the latest [release](https://github.com/maci0/turbopaseo/releases) and checks every file against its `.sha256` asset. It installs into `~/.local` (`TP_PREFIX` overrides that): the release in `opt/turbopaseo/paseo-<version>-porffor-<host>/`, a symlink at `bin/paseo`.
+`tp` downloads the latest release and verifies each file against its `.sha256` asset. It installs under
+`~/.local` (override with `TP_PREFIX`), placing the release in
+`opt/turbopaseo/paseo-<version>-porffor-<host>/` and linking `bin/paseo`.
+[Releases](https://github.com/maci0/turbopaseo/releases)
 
 ```
 tp status        # installed release and link target
@@ -51,12 +53,13 @@ redirect. After applying the compiler patches, regenerate the builtins
 from the Porffor checkout with
 `node --experimental-import-text compiler/precompile.js`.
 
-`make` defaults to the Porffor CLI. `make porffor-cli-c` generates C for the pinned CLI. `make porffor-cli` and
+`make` builds the Porffor CLI. `make porffor-cli` and
 `make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
-needs a working daemon worker to serve requests. `make porffor-worker-c`
-generates C for that worker. `make porffor-worker` attempts a native link with
-one C compiler process and compressed static data. The C generation check completed on Linux x64
-with the Node-hosted Porffor compiler and an 8 GiB V8 heap limit.
+needs a working daemon worker. `make porffor-cli-c` and
+`make porffor-worker-c` generate C for the pinned CLI and daemon worker.
+`make porffor-worker` attempts the native link with one C compiler process
+and compressed static data. C generation passed on Linux x64 with
+Node-hosted Porffor and an 8 GiB V8 heap limit.
 
 The native CLI passed Paseo's foundation test and matched eight recorded Node
 CLI cases. The supervisor launches a sibling `paseo-worker` over IPC and
@@ -66,7 +69,9 @@ Porffor binaries and executable-relative assets as a candidate archive. See the
 
 ## Status
 
-Updated 2026-11-13. "IR" means scriptc's frontend accepts the program (`scriptc build --emit=ir`, typecheck plus lowering). "Binary" means it also went through LLVM and linked. "Runs" means the native binary was executed.
+Historical scriptc results, 2026-11-13. **IR** means typecheck and lowering passed
+(`scriptc build --emit=ir`). **Binary** means LLVM linked the executable.
+**Runs** means the native binary executed.
 
 | Piece | IR | Binary | Runs | Notes |
 | --- | --- | --- | --- | --- |

@@ -1,9 +1,9 @@
 #!/bin/sh
-# Copies the OpenCode SDK's generated declarations into ./types/, where client.ts imports
-# them. Generated, not committed: the file belongs to the SDK and must match the installed
-# version. A copy outside the package, because a tsconfig `paths` entry that names a package
-# makes scriptc fail on declarations imported from that package's own directory (SC9001,
-# see native/claude-sdk/sync-types.sh). The Makefile's daemon-prep and test.sh run this.
+# Copy the installed OpenCode SDK's generated declarations to ./types/ for
+# client.ts. Keep this version-matched SDK output untracked. Copy outside the
+# package to avoid scriptc SC9001 when tsconfig paths names the package and
+# declarations resolve inside it (see native/claude-sdk/sync-types.sh).
+# The Makefile's daemon-prep and test.sh run this.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=$here/../../work/paseo/packages/server/node_modules/@opencode-ai/sdk/dist/v2/gen

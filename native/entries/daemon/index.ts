@@ -1,5 +1,5 @@
-// Native entry for the Paseo daemon. It exists so scriptc reads the
-// tsconfig.json beside it, whose `paths` swap in the native stand-ins.
+// Native Paseo daemon entry. Its adjacent tsconfig.json maps native
+// stand-ins through paths for scriptc.
 import "../scripts/supervisor-entrypoint.js";
 
 // Never taken. scriptc compiles an npm package only when the entry's own module

@@ -1,7 +1,6 @@
 # xterm for the native daemon
 
-The real xterm.js terminal emulator, compiled into the native daemon from its own TypeScript
-sources. The npm packages ship webpack bundles with ambient `declare module` typings, which
+The native daemon compiles xterm.js from its TypeScript sources. The npm packages ship webpack bundles with ambient `declare module` typings, which
 scriptc does not compile (`new Terminal(...)` fails with SC1090 "constructing values other than
 classes declared in the program"). The sources are the ones the bundles were built from, with
 small local changes for scriptc, and Paseo's replay and capture output is byte-identical to the npm

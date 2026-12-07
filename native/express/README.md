@@ -1,8 +1,8 @@
 # native/express
 
-A small express-compatible router on `node:http` for native scriptc builds of the Paseo daemon.
-It covers exactly the express surface Paseo's server uses ([INVENTORY.md](INVENTORY.md)); Node
-builds keep real express.
+An express-compatible `node:http` router implementing the exact surface
+Paseo's daemon uses. Scriptc builds use this router. Node builds use express.
+[Inventory](INVENTORY.md)
 
 express 4 does not run under scriptc: it swaps the prototypes of every request and response
 with `Object.setPrototypeOf`, reads `http.IncomingMessage.prototype` as a value, and builds its

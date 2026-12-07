@@ -14,7 +14,7 @@ export const CHAR_DATA_CODE_INDEX = 3;
 
 /**
  * Null cell - a real empty cell (containing nothing).
- * Note that code should always be 0 for a null cell as
+ * Code should always be 0 for a null cell as
  * several test condition of the buffer line rely on this.
  */
 export const NULL_CELL_CHAR = '';

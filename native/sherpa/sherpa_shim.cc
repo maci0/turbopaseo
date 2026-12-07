@@ -42,16 +42,14 @@ void set_error_from_current_exception() {
   }
 }
 
-// Copies at most out_bytes of s into out and returns the full length, so a
-// caller with a short buffer can retry with the returned size.
+// Copy up to out_bytes from s into out. Return the full length for retries.
 int32_t copy_out(const std::string &s, uint8_t *out, size_t out_bytes) {
   size_t n = s.size() < out_bytes ? s.size() : out_bytes;
   if (n) std::memcpy(out, s.data(), n);
   return static_cast<int32_t>(s.size());
 }
 
-// The sherpa API takes const float *. A byte view need not be 4-byte aligned,
-// so copy into scratch storage unless it already is.
+// Sherpa takes const float *. Copy byte views without 4-byte alignment.
 const float *as_floats(const uint8_t *p, size_t n_bytes, std::vector<float> &scratch) {
   if (reinterpret_cast<uintptr_t>(p) % alignof(float) == 0) {
     return reinterpret_cast<const float *>(p);

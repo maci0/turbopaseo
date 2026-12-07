@@ -1,7 +1,7 @@
 # native/ws
 
-An RFC 6455 WebSocket client and server written on `node:net` and `node:tls`, for scriptc
-builds of Paseo. Node builds keep npm `ws`; native builds load this module in its place.
+An RFC 6455 WebSocket client and server on `node:net` and `node:tls`.
+Scriptc builds use this module. Node builds use npm `ws`.
 
 npm `ws` cannot run in a scriptc binary: its client handshake calls `http.request()` with
 `createConnection`, which scriptc's `node:http` rejects at run time (llms.txt, "Unix domain

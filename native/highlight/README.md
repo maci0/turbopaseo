@@ -1,9 +1,9 @@
 # native/highlight
 
-Syntax highlighting for scriptc builds of Paseo's daemon. The daemon highlights diffs with
-`@getpaseo/highlight` (`packages/highlight`); natively it runs that package's own TypeScript
-source, with `@codemirror/language` replaced by `language.ts`. Tokens match Node's exactly for
-every supported language. Node builds keep the real packages.
+Paseo highlights diffs with `@getpaseo/highlight` (`packages/highlight`).
+Scriptc compiles its TypeScript source with `language.ts` replacing
+`@codemirror/language`. Tokens match the Node packages exactly across
+supported languages. Node builds use the original packages.
 
 | File | Role |
 | --- | --- |

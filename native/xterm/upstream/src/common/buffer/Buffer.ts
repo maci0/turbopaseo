@@ -247,7 +247,7 @@ export class Buffer extends Disposable implements IBuffer {
         this.lines.maxLength = newMaxLength;
       }
 
-      // Make sure that the cursor stays on screen
+      // Ensure the cursor stays on screen
       this.x = Math.min(this.x, newCols - 1);
       this.y = Math.min(this.y, newRows - 1);
       if (addToY) {

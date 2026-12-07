@@ -2,7 +2,7 @@
 
 The entry is `native/entries/cli/index.ts`, which only imports Paseo's `packages/cli/src/index.ts`. `make` copies it and its `tsconfig.json` into `work/paseo/packages/cli/native/` and compiles there. scriptc reads the tsconfig nearest the entry, and that one maps packages that cannot run natively onto the stand-ins under `native/` with `paths` (`ws` to `native/ws/index.ts`), also for `require()` calls inside npm packages. Paseo's own `packages/cli/tsconfig.json` is untouched, so Node builds keep the real packages. `work/paseo` is the working-tree submodule: the `paseo/` submodule's commit plus our source edits ([patches](patches.md)). That module loads the CLI and, through `@getpaseo/server`, the daemon the `paseo daemon` commands start. scriptc follows those imports and compiles them into one executable.
 
-`make` runs scriptc from `work/paseo/packages/cli/native`. The repo-root tsconfig includes the React Native app, and a build started there fails on app imports (`@/utils/attempt-guard`) before it reaches the daemon.
+`make` runs scriptc in `work/paseo/packages/cli/native`. The root tsconfig includes the React Native app, whose imports (`@/utils/attempt-guard`) fail before compilation reaches the daemon.
 
 ```
 make paseo-deps

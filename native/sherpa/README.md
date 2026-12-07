@@ -2,7 +2,7 @@
 
 The `sherpa-onnx-node` stand-in for scriptc binaries: `sherpa-onnx-ffi.ts` exports `Vad`, `CircularBuffer`, `OfflineRecognizer` (with `OfflineStream`) and `OfflineTts` under the addon's class, method and config field names, over a C++ shim (`sherpa_shim.cc`) of sherpa-onnx's C API, bound through the manifest `ffi.json`. Paseo's speech worker uses it natively; Node keeps the addon.
 
-What Paseo calls, with file:line references and the C API behind each call: [INVENTORY.md](INVENTORY.md).
+[Paseo call sites and corresponding C APIs](INVENTORY.md)
 
 ## Files
 

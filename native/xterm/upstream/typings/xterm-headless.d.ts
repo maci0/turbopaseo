@@ -167,7 +167,7 @@
      * - Powerline glyphs
      * - Nerd font glyphs
      *
-     * Note that this doesn't work with the DOM renderer. The default is false.
+     * This doesn't work with the DOM renderer. The default is false.
      */
     rescaleOverlappingGlyphs?: boolean;
 

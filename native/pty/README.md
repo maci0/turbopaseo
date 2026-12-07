@@ -1,9 +1,9 @@
 # native/pty
 
-A `forkpty` shim that replaces `node-pty` in scriptc builds of Paseo. scriptc cannot load
-Node-API addons, so `pty.c` does the terminal work in plain C and `pty.ts` exposes the part
-of node-pty's `IPty` that `packages/server/src/terminal/terminal.ts` uses, over scriptc's
-FFI (`ffi.json`, format 6). Linux and macOS only.
+Scriptc cannot load Node-API addons. This Linux and macOS `forkpty`
+shim replaces `node-pty`: `pty.c` handles the terminal and `pty.ts`
+exposes the `IPty` surface used by `packages/server/src/terminal/terminal.ts`
+through scriptc FFI (`ffi.json`, format 6).
 
 | File       | Role                                                                 |
 | ---------- | -------------------------------------------------------------------- |

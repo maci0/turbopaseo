@@ -1,10 +1,9 @@
 # Porting Paseo to Porffor
 
-This port follows Rust Anything's whole-application workflow. Record the
-original application's observable behavior, replay each case against the
-candidate, and use differences to choose the next compatibility fix. Rust
-Anything calls these steps `app record`, `app replay` and `app lift`. Here
-the candidate is a Porffor AOT build of the pinned Paseo TypeScript tree.
+Follow Rust Anything's whole-application workflow. Record observable
+Paseo behavior, replay against the Porffor AOT build of the same pinned
+TypeScript tree, and fix the differences. Rust Anything calls these steps
+`app record`, `app replay` and `app lift`.
 [Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
 
 ## Paseo v0.20.0 rebase

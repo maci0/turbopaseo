@@ -1,6 +1,6 @@
 # Targets
 
-`make list` prints the same table. Outputs go to `builds/`.
+`make list` prints this table. Outputs go to `builds/`.
 
 | Make target | `SCRIPTC_TARGET` | Runtime pack | Output |
 | --- | --- | --- | --- |

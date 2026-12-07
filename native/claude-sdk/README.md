@@ -2,7 +2,10 @@
 
 `query` and `forkSession` from `@anthropic-ai/claude-agent-sdk` 0.3.246, ported from the package's `sdk.mjs` for scriptc builds of Paseo. Node builds keep the real package.
 
-The SDK bundle does not compile under scriptc (28 internal compiler errors, `SC9001`). Paseo uses two values from it, `query` and `forkSession`; everything else it imports is a type. `index.ts` re-implements those two against the `claude` CLI's stream-json stdio protocol and re-exports every SDK type from a copy of the package's `sdk.d.ts`.
+The SDK bundle fails under scriptc with 28 `SC9001` errors. Paseo uses only
+the `query` and `forkSession` values. `index.ts` implements both on the
+`claude` CLI's stream-json stdio protocol and re-exports all SDK types
+from the copied `sdk.d.ts`.
 
 | File | Role |
 | --- | --- |

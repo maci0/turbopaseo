@@ -1,6 +1,7 @@
 # Upstream candidates
 
-Changes and findings from this work that are worth sending upstream on their own merits, whether or not anyone compiles with scriptc. Each entry says what was verified. Entries that only exist to satisfy scriptc do not belong here; they are in [patches.md](patches.md).
+Upstream candidates independent of scriptc, with verification status.
+Scriptc-only changes belong in [patches.md](patches.md).
 
 ## Sent and checked (2026-11-10)
 

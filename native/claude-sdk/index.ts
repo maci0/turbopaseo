@@ -1,10 +1,8 @@
-// Stand-in for @anthropic-ai/claude-agent-sdk 0.3.246 in native (scriptc) builds: `query`
-// and `forkSession`, ported from the package's sdk.mjs (ProcessTransport, Query, the query
-// factory, and forkSession's store and disk paths). Every type is the real package's,
-// re-exported from copies in ./types/ (sync-types.sh): a tsconfig `paths` entry that maps the
-// package name to this file also redirects type imports, so importing the package by name
-// would resolve here, and scriptc rejects this file when it imports the declarations from the
-// mapped package's own directory (README.md). What is not ported is listed in README.md.
+// Scriptc port of @anthropic-ai/claude-agent-sdk 0.3.246's query and forkSession.
+// sdk.mjs supplies ProcessTransport, Query, the query factory, and forkSession's store
+// and disk paths. Re-export the SDK types from ./types/ (sync-types.sh). The tsconfig
+// paths mapping redirects package-name imports here, and scriptc rejects imports
+// from the mapped package's declaration directory. See README.md for gaps.
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, setMaxListeners } from "node:events";

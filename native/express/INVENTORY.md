@@ -2,8 +2,7 @@
 
 Measured on `work/paseo/packages/server/src` (express 4.22.1, @types/express 4.17.25) with
 `rg -n 'from "express"' work/paseo/packages/server/src -g '!*.test.ts'`. Four files import
-express; no other package in `work/paseo/packages` does. Line numbers are upstream v0.15.3
-(`paseo/`); the work tree has since moved some by a few lines. Paths are relative to
+express; no other package in `work/paseo/packages` does. Line numbers refer to upstream v0.15.3 (`paseo/`). Some shifted in the work tree. Paths are relative to
 `work/paseo/packages/server/src/server/`.
 
 ## Imports and types

@@ -1,6 +1,5 @@
-// node-pty replacement for scriptc builds, on the C shim in pty.c.
-// Covers the IPty surface Paseo's terminal.ts uses: spawn, onData, onExit,
-// write, resize, kill, pid. POSIX only.
+// POSIX scriptc replacement for node-pty using pty.c. Paseo's terminal.ts uses
+// spawn, onData, onExit, write, resize, kill, and pid.
 
 declare function ptySpawn(
   file: string,

@@ -1,6 +1,6 @@
 # sherpa-onnx-node usage in Paseo
 
-What Paseo calls in `sherpa-onnx-node` 1.12.28, the sherpa-onnx C API functions behind each call, and whether scriptc FFI can reach them directly.
+Paseo's `sherpa-onnx-node` 1.12.28 calls, their C API functions, and direct scriptc FFI coverage.
 
 Paths are relative to `work/paseo/packages/server/src/server/speech/providers/local/`. Line numbers are from upstream v0.15.3, before the native changes listed in [README.md](README.md#how-paseo-uses-it). C API references are to `sherpa-onnx/c-api/c-api.h` at tag `v1.12.28` (sha256 `47c30e8f60e8cd78ca34acac2623f33aec3a3dc93b1994d36ec789db06e1d9de`, byte-identical to the header in the official `sherpa-onnx-v1.12.28-linux-x64-static.tar.bz2`). Addon behavior comes from the addon sources at the same tag (`harmony-os/SherpaOnnxHar/sherpa_onnx/src/main/cpp/{vad,non-streaming-asr,non-streaming-tts}.cc`; `scripts/node-addon-api/src/*.cc` are symlinks to them).
 

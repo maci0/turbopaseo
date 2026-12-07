@@ -1,6 +1,6 @@
 # Performance
 
-Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. The machine was shared with other builds, so wall times vary between runs; CPU time and instruction counts (`instructions:u`) are the numbers to compare.
+Measured on 2026-11-12, Linux x86-64, 32 hardware threads, Node 26.13.1, scriptc 0.4.10. Other builds affected wall time. Compare CPU time and instruction counts (`instructions:u`).
 
 ## Method
 

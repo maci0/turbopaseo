@@ -5,7 +5,7 @@ The `paseo/` submodule stays at its pinned tag with no local changes. The `work/
 - `patches/paseo/*.patch` change Paseo's own source. `make source-patches` applies them, and `make paseo-deps` runs it before `npm install`, because `source.patch` removes dependencies from `packages/server/package.json`.
 - `patches/*.patch` change installed packages. `make patches` applies them onto `work/paseo` after install.
 
-Both targets skip a patch whose reverse applies cleanly, and stop on any other failure.
+Both targets skip patches that reverse cleanly and stop on other failures.
 
 `make paseo-check` proves the patched tree is still a working Paseo under Node: Paseo's own `typecheck:server` and `build:server`, then the built JS CLI must print its `Usage:` line and the `packages/cli` version. Run it after changing any patch.
 

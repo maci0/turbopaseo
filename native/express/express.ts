@@ -1,7 +1,6 @@
-// Express-compatible HTTP routing on node:http, limited to the surface Paseo's
-// daemon uses (see INVENTORY.md). Requests and responses are wrapper classes
-// that hold the node:http objects in `raw`; nothing mutates a prototype.
-// Deliberate differences from express 4 are listed in README.md.
+// Express-compatible node:http routing for Paseo's daemon (INVENTORY.md).
+// Request and response wrappers hold the original objects in raw and preserve
+// their prototypes. See README.md for deliberate differences from express 4.
 import { createHash } from "node:crypto";
 import { createReadStream, type Stats } from "node:fs";
 import { realpath, stat } from "node:fs/promises";

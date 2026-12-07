@@ -1,8 +1,8 @@
 # native/pino
 
-A typed stand-in for npm `pino` 10.3.1 and `pino-pretty` 13.1.3 in scriptc builds of Paseo.
-It implements the part of pino Paseo's server uses and writes the same JSON lines (and the
-same pino-pretty lines); Node builds keep the real packages.
+Typed replacements for the `pino` 10.3.1 and `pino-pretty` 13.1.3 APIs
+used by Paseo's server in scriptc builds. Their JSON and pretty lines
+match the original packages, which Node builds use.
 
 | File | Role |
 | --- | --- |

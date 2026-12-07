@@ -1894,3 +1894,52 @@ diff -ruN a/src/headless/Terminal.ts b/src/headless/Terminal.ts
  
      this._setup();
      super.reset();
+diff --git a/src/common/Platform.ts b/src/common/Platform.ts
+index 8a90770..e936d64 100644
+--- a/src/common/Platform.ts
++++ b/src/common/Platform.ts
+@@ -55 +55 @@ export const isLinux = platform.indexOf('Linux') >= 0;
+-// Note that when this is true, isLinux will also be true.
++// When this is true, isLinux will also be true.
+diff --git a/src/common/buffer/Buffer.ts b/src/common/buffer/Buffer.ts
+index b3ad14e..935acb8 100644
+--- a/src/common/buffer/Buffer.ts
++++ b/src/common/buffer/Buffer.ts
+@@ -250 +250 @@ export class Buffer extends Disposable implements IBuffer {
+-      // Make sure that the cursor stays on screen
++      // Ensure the cursor stays on screen
+diff --git a/src/common/buffer/Constants.ts b/src/common/buffer/Constants.ts
+index c02dba5..d5bbee3 100644
+--- a/src/common/buffer/Constants.ts
++++ b/src/common/buffer/Constants.ts
+@@ -17 +17 @@ export const CHAR_DATA_CODE_INDEX = 3;
+- * Note that code should always be 0 for a null cell as
++ * Code should always be 0 for a null cell as
+diff --git a/src/common/input/TextDecoder.ts b/src/common/input/TextDecoder.ts
+index 7e04956..b54064c 100644
+--- a/src/common/input/TextDecoder.ts
++++ b/src/common/input/TextDecoder.ts
+@@ -225 +225 @@ export class Utf8ToUtf32 {
+-       * Note that this optimization only takes place for 4 consecutive ASCII chars,
++       * This optimization only takes place for 4 consecutive ASCII chars,
+diff --git a/src/common/parser/EscapeSequenceParser.ts b/src/common/parser/EscapeSequenceParser.ts
+index 292124e..90659c5 100644
+--- a/src/common/parser/EscapeSequenceParser.ts
++++ b/src/common/parser/EscapeSequenceParser.ts
+@@ -257 +257 @@ export const VT500_TRANSITION_TABLE = (function (): TransitionTable {
+- * Note that this is not in line with ECMA-48 which does not limit either of those.
++ * This is not in line with ECMA-48 which does not limit either of those.
+diff --git a/typings/xterm-headless.d.ts b/typings/xterm-headless.d.ts
+index d77bb76..32a997f 100644
+--- a/typings/xterm-headless.d.ts
++++ b/typings/xterm-headless.d.ts
+@@ -170 +170 @@
+-     * Note that this doesn't work with the DOM renderer. The default is false.
++     * This doesn't work with the DOM renderer. The default is false.
+diff --git a/typings/xterm.d.ts b/typings/xterm.d.ts
+index a533c5e..2af5836 100644
+--- a/typings/xterm.d.ts
++++ b/typings/xterm.d.ts
+@@ -246 +246 @@
+-     * Note that this doesn't work with the DOM renderer. The default is false.
++     * This doesn't work with the DOM renderer. The default is false.

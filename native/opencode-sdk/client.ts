@@ -1,8 +1,7 @@
-// `@opencode-ai/sdk/v2/client` in the native daemon: the calls Paseo makes, with the
-// generated client's request and response rules. The generated client (hey-api) builds
-// every request from runtime parameter tables and spreads, and constructs a default client
-// at module load, which scriptc cannot compile (SC1101). Types are the SDK's own generated
-// declarations, copied into ./types by sync-types.sh.
+// Native replacement for Paseo's @opencode-ai/sdk/v2/client calls, preserving hey-api
+// request and response rules. The generated client's runtime parameter tables, spreads,
+// and default client at module load fail under scriptc (SC1101). sync-types.sh copies
+// the SDK's generated declarations to ./types.
 //
 // Request rules, from dist/v2/gen/client/*.gen.js, core/*.gen.js and client.js (1.14.46):
 // - URL: baseUrl + path, path parameters through encodeURIComponent, then query parameters

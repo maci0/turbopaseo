@@ -1,9 +1,8 @@
 #!/bin/sh
-# Builds tests/highlight-proof.ts and tests/diff-probe.ts natively against this stand-in and
-# compares their output with the same programs under Node with the real packages: every token
-# of every file in tests/samples, and the server's highlighted diff of a scratch git repo,
-# which must also parse as a protocol `checkout_diff_update`. Exits nonzero on any build
-# failure, crash, timeout or difference.
+# Build tests/highlight-proof.ts and tests/diff-probe.ts natively with this
+# stand-in. Compare every token in tests/samples and the server's highlighted
+# scratch-repo diff with Node and the original packages. The diff must parse
+# as `checkout_diff_update`. Fail on build errors, crashes, timeouts or differences.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here

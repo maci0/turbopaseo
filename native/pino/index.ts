@@ -1,5 +1,5 @@
-// Stand-in for npm pino 10.3.1 in scriptc builds: the subset Paseo uses, writing the same
-// JSON lines. See README.md for the surface, the differences and how it is verified.
+// Scriptc replacement for Paseo's pino 10.3.1 API subset, with matching JSON lines.
+// See README.md for coverage, differences, and verification.
 import { fsyncSync, openSync, write as fsWrite, writeSync } from "node:fs";
 import { hostname as osHostname } from "node:os";
 
