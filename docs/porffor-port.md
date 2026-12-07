@@ -157,3 +157,13 @@ SHA-256 verification, and the extracted CLI version passed using the
 available binaries. A native version probe also resolved the version
 from metadata beside its executable. The archive is a candidate until the
 real daemon and the full parity suite pass.
+
+The rebuilt native worker passed the earlier initialization faults and
+launched the real terminal executable. The installed-daemon smoke test
+then exposed an OpenCode bridge lookup under the compiler checkout. The
+port now resolves the prebuilt bridge and its v2 files beside the
+executable and routes built-in plugins to the existing static registry.
+With those paths selected in a selective native relink, bootstrap
+initialized agent storage, registered the MCP route, and bound the main
+HTTP socket. A TypeError during the post-listen initialization still
+prevents the supervisor from reporting readiness.

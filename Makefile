@@ -228,9 +228,18 @@ porffor-terminal-worker: porffor-build porffor-xterm $(BUILD_DIR)/porffor/$(PORF
 porffor-terminal-check: porffor-terminal-worker
 	cd "$(PASEO)" && $(NODE) --import tsx "$(ROOT)/scripts/porffor-terminal-check.mjs" "$(BUILD_DIR)/porffor/paseo-terminal-worker"
 
+define copy_porffor_assets
+mkdir -p "$(1)/assets" "$(1)/opencode/v2"; \
+cp -R "$(SERVER_DIST)/builtin-plugins" "$(SERVER_DIST)/skills" "$(SERVER_DIST)/terminal/shell-integration" "$(1)/"; \
+cp "$(SERVER_DIST)/server/speech/providers/local/sherpa/assets/silero_vad.onnx" "$(1)/assets/"; \
+cp "$(OPENCODE_DIST)/bridge-plugin.bundle.mjs" "$(1)/opencode/"; \
+cp "$(OPENCODE_DIST)/v2/bridge-plugin.bundle.mjs" "$(OPENCODE_DIST)/v2/state.mjs" "$(1)/opencode/v2/"; \
+cp "$(PASEO)/LICENSE" "$(PASEO)/packages/server/package.json" "$(1)/";
+endef
+
 porffor-worker: porffor-build porffor-terminal-worker
 	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker"
-	cp "$(PASEO)/packages/server/package.json" "$(BUILD_DIR)/porffor/"
+	@set -eu; $(call copy_porffor_assets,$(BUILD_DIR)/porffor)
 
 porffor-worker-c: porffor-build porffor-xterm
 	mkdir -p "$(BUILD_DIR)/porffor"
@@ -254,13 +263,8 @@ porffor-package:
 	  stage=$$(mktemp -d "$(DIST_DIR)/.porffor-package.XXXXXX"); \
 	  trap 'rm -rf "$$stage"' EXIT; \
 	  dest="$$stage/$(PORFFOR_PACKAGE_NAME)"; \
-	  mkdir -p "$$dest/assets" "$$dest/opencode/v2"; \
+	  $(call copy_porffor_assets,$$dest) \
 	  cp $(addprefix "$(BUILD_DIR)/porffor/",paseo paseo-daemon paseo-worker paseo-terminal-worker $(PORFFOR_PTY_LIB)) "$$dest/"; \
-	  cp -R "$(SERVER_DIST)/builtin-plugins" "$(SERVER_DIST)/skills" "$(SERVER_DIST)/terminal/shell-integration" "$$dest/"; \
-	  cp "$(SERVER_DIST)/server/speech/providers/local/sherpa/assets/silero_vad.onnx" "$$dest/assets/"; \
-	  cp "$(OPENCODE_DIST)/bridge-plugin.bundle.mjs" "$$dest/opencode/"; \
-	  cp "$(OPENCODE_DIST)/v2/bridge-plugin.bundle.mjs" "$(OPENCODE_DIST)/v2/state.mjs" "$$dest/opencode/v2/"; \
-	  cp "$(PASEO)/LICENSE" "$(PASEO)/packages/server/package.json" "$$dest/"; \
 	  cd "$$stage"; \
 	  tar -czf "$(PORFFOR_PACKAGE_NAME).tar.gz" "$(PORFFOR_PACKAGE_NAME)"; \
 	  sha256sum "$(PORFFOR_PACKAGE_NAME).tar.gz" > "$(PORFFOR_PACKAGE_NAME).tar.gz.sha256"; \
