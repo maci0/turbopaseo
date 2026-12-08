@@ -6,9 +6,14 @@ TypeScript tree, and fix the differences. Rust Anything calls these steps
 `app record`, `app replay` and `app lift`.
 [Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
 
+## Paseo v0.20.1 rebase
+
+Both submodules pin `ccec0727196aa4790a681349656ac01bdd51100e`.
+The Porffor and performance patches apply cleanly to that release.
+
 ## Paseo v0.20.0 rebase
 
-Both submodules pin upstream release commit `9859141ab5edeee07ab516303b527d9da64e7d6a`.
+The v0.20.0 port pinned upstream commit `9859141ab5edeee07ab516303b527d9da64e7d6a`.
 The source patch carries the Porffor changes directly against that release.
 This keeps the new upstream provider, authentication, and daemon APIs
 without carrying forward the scriptc fork's compatibility edits. The

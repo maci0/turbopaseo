@@ -2,7 +2,7 @@
 
 ![turbopaseo](docs/logo.png)
 
-A native [Paseo](https://github.com/getpaseo/paseo) v0.20.0 port using Porffor.
+A native [Paseo](https://github.com/getpaseo/paseo) v0.20.1 port using Porffor.
 
 Both submodules pin the same upstream release. Builds apply
 `patches/porffor-paseo/` to `work/paseo/` and use the compiler fixes in
@@ -30,7 +30,7 @@ paseo --version
 tp status        # installed release and link target
 tp update        # install the latest release if it is not the installed one
 tp self-update   # replace tp with the latest release's tp-<host>
-tp install dist/paseo-0.20.0-porffor-linux-x64.tar.gz   # a local build
+tp install dist/paseo-0.20.1-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
