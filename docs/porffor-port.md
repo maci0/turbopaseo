@@ -11,6 +11,11 @@ TypeScript tree, and fix the differences. Rust Anything calls these steps
 Both submodules pin `ccec0727196aa4790a681349656ac01bdd51100e`.
 The Porffor and performance patches apply cleanly to that release.
 
+The port incorporates the shared performance changes from Paseo Bun revision
+27 at `fcf43fb0787ef0f3ff2a0d39d7afc39a280f021f`. The terminal frame decoder
+uses incremental buffering with the Porffor V8-compatible codec.
+[Paseo Bun revision 27](https://github.com/maci0/paseo-bun/tree/f256a32)
+
 ## Paseo v0.20.0 rebase
 
 The v0.20.0 port pinned upstream commit `9859141ab5edeee07ab516303b527d9da64e7d6a`.
