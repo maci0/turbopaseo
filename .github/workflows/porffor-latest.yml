@@ -1,0 +1,49 @@
+name: Porffor latest
+
+# Moves the pin to Porffor's newest release and opens a pull request once our patches
+# apply and the native smoke checks pass. A failed run means a patch needs porting.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: porffor-latest
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.3'
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libuv1-dev libssl-dev \
+            libbrotli-dev libzstd-dev zlib1g-dev libsqlite3-0
+      - name: Pin the latest release and run the smoke checks
+        run: make porffor-latest
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- porffor-revision; then exit 0; fi
+          revision=$(cat porffor-revision)
+          branch="porffor-${revision:0:12}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git commit -m "Update Porffor to ${revision:0:12}" -- porffor-revision
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "Update Porffor to ${revision:0:12}" \
+            --body "Our compiler patches apply and the native smoke checks pass. Run the Porffor release workflow on this branch before merging."
+          gh workflow run porffor-release.yml --ref "$branch" -f compare_performance=true

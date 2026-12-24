@@ -1,8 +1,8 @@
 diff --git a/runtime/node/sources.js b/runtime/node/sources.js
-index ef83c7c..6d32adb 100644
+index 4b4c517..940942a 100644
 --- a/runtime/node/sources.js
 +++ b/runtime/node/sources.js
-@@ -88,6 +88,7 @@ import tty from './tty.js' with { type: 'text' };
+@@ -97,6 +97,7 @@ import tty from './tty.js' with { type: 'text' };
  import url from './url.js' with { type: 'text' };
  import util from './util.js' with { type: 'text' };
  import utilTypes from './util/types.js' with { type: 'text' };
@@ -10,7 +10,7 @@ index ef83c7c..6d32adb 100644
  import v8 from './v8.js' with { type: 'text' };
  import vm from './vm.js' with { type: 'text' };
  import workerThreads from './worker_threads.js' with { type: 'text' };
-@@ -184,6 +185,7 @@ export default {
+@@ -202,6 +203,7 @@ export default {
    [root + 'url.js']: url,
    [root + 'util.js']: util,
    [root + 'util/types.js']: utilTypes,

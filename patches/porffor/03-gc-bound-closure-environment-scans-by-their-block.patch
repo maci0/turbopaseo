@@ -1,8 +1,8 @@
 diff --git a/compiler/render.js b/compiler/render.js
-index 49001e9..420205d 100644
+index e9af68b..fef7e18 100644
 --- a/compiler/render.js
 +++ b/compiler/render.js
-@@ -3320,9 +3320,12 @@ static int porf_gc_should_rescan_marked_body(i32 body, i32 type) {
+@@ -3268,9 +3268,12 @@ static int porf_gc_should_rescan_marked_body(i32 body, i32 type) {
  static void porf_gc_scan_body(i32 body, i32 type) {
    switch (type) {
      case ${TYPES.__porffor_closureenv}: {

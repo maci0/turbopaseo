@@ -12,10 +12,10 @@
 +  let leftWord = words[offset] | 0;
 +  let rightWord = words[offset + 1] | 0;
 +  Porffor.c`{
-+    const u32 *boxes = (const u32 *)porf_node_u8(substitution);
-+    const u32 *keys = (const u32 *)porf_node_u8(subkeys);
-+    u32 l = (u32)(i32)leftWord;
-+    u32 r = (u32)(i32)rightWord;
++    const u32 *boxes = (const u32 *)porf_node_u8(${substitution});
++    const u32 *keys = (const u32 *)porf_node_u8(${subkeys});
++    u32 l = (u32)(i32)${leftWord};
++    u32 r = (u32)(i32)${rightWord};
 +    l ^= keys[0];
 +    for (unsigned i = 1; i < 17; i += 2) {
 +      u32 n = boxes[l >> 24] + boxes[256 + ((l >> 16) & 255)];
@@ -27,8 +27,8 @@
 +      n += boxes[768 + (r & 255)];
 +      l ^= n ^ keys[i + 1];
 +    }
-+    leftWord = (i32)(r ^ keys[17]);
-+    rightWord = (i32)l;
++    ${leftWord} = (i32)(r ^ keys[17]);
++    ${rightWord} = (i32)l;
 +  }`;
 +  words[offset] = leftWord;
 +  words[offset + 1] = rightWord;

@@ -2,7 +2,7 @@
 
 ![turbopaseo](docs/logo.png)
 
-A native [Paseo](https://github.com/getpaseo/paseo) v0.20.1 port using Porffor.
+A native [Paseo](https://github.com/getpaseo/paseo) v0.22.4 port using Porffor.
 
 Both submodules pin the same upstream release. Builds apply
 `patches/porffor-paseo/` to `work/paseo/` and use the compiler fixes in
@@ -30,7 +30,7 @@ paseo --version
 tp status        # installed release and link target
 tp update        # install the latest release if it is not the installed one
 tp self-update   # replace tp with the latest release's tp-<host>
-tp install dist/paseo-0.20.1-porffor-linux-x64.tar.gz   # a local build
+tp install dist/paseo-0.22.4-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
@@ -38,50 +38,48 @@ tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 
 ## Porffor port
 
-`make tp` builds the installer with Porffor. It needs a C/C++ toolchain,
-`pkg-config`, and libuv and OpenSSL development headers. Use `PORF` to specify
-the compiler command and `PORFFOR_OPT` to select the optimization level
-(default `-O0`).
+Builds need a C/C++ toolchain (clang is faster than gcc), `pkg-config`, Node 24 or
+newer, and the libuv and OpenSSL development headers.
 
-Run `git submodule sync`, `git submodule update --init work/paseo`, and
-`make porffor-deps` before
-building the CLI or supervisor. Use Porffor revision `09fd45a0898e845950c883cbe124c1d7b883f96e`
-with the patches in `patches/porffor/` applied in its checkout. The
-member-expression patch avoids repeated walks on deeply nested expressions.
-The fetch patch allows Paseo to supply the proxy agent for each request and
-redirect. After applying the compiler patches, regenerate the builtins
-from the Porffor checkout with
-`node --experimental-import-text compiler/precompile.js`.
+```
+git submodule sync
+git submodule update --init work/paseo
+make porffor-deps     # npm dependencies of the pinned Paseo
+make                  # the CLI
+make daemon           # supervisor, daemon, terminal and speech workers
+make dist             # everything, packed as a candidate archive
+```
 
-`make` builds the Porffor CLI. `make porffor-cli` and
-`make porffor-supervisor` link binaries in `builds/porffor`. The supervisor
-needs a working daemon worker. `make porffor-cli-c` and
-`make porffor-worker-c` generate C for the pinned CLI and daemon worker.
-`make porffor-worker` attempts the native link with one C compiler process
-and compressed static data. C generation passed on Linux x64 with
-Node-hosted Porffor and an 8 GiB V8 heap limit.
+The first build fetches Porffor at the commit in `porffor-revision`, applies
+`patches/porffor/` and prepares it under `.scratch/porffor/`. Set `PORF` to use
+another compiler. `make porffor-latest` moves the pin to Porffor's latest release and
+runs the native smoke checks; a [scheduled workflow](.github/workflows/porffor-latest.yml)
+does the same daily.
 
-The native CLI passed Paseo's foundation test and matched eight recorded Node
-CLI cases. The supervisor launches a sibling `paseo-worker` over IPC and
-passed a readiness check with a worker fixture. `make dist` stages the current
-Porffor binaries and executable-relative assets as a candidate archive. Release CI verifies the installed archive before publishing.
+Binaries go to `builds/porffor/`. `PORFFOR_OPT` sets the C optimisation flags and
+`PORFFOR_JOBS` the number of parallel C compilers (default 4).
+
+`make dist` packs the binaries with the assets they load from their own directory.
+Release CI verifies the installed archive before publishing.
 [Release workflow](docs/releases.md)
 
 ## Status
 
-The v0.20.0 CLI matches eight recorded Node cases. The native terminal
-worker interoperates with the Node client, and the Linux speech worker
-passed VAD and a Piper-to-Whisper round trip. Paseo's database layer
-passed migration and persistent reopen on native SQLite. The complete
-daemon and full suite still need verification.
+The Linux x64 build of v0.22.4 matches Node on the recorded CLI cases, runs the daemon
+with its built-in plugins, and keeps terminals across a daemon restart. On one machine it
+started the daemon in 0.8 s (Node: 3.2 s) with about half the memory.
+[Benchmarks](docs/performance.md)
+
+Claude and OpenCode agents, relay, speech and the browser app work natively. External
+plugins are not supported: only the built-in ones run. The release workflow has not run
+on this version, and other platforms are not built.
 
 [Porffor verification and methodology](docs/porffor-port.md) ·
-[Historical Scriptc build results](docs/scriptc-history.md)
+[Research](docs/porffor-research.md) ·
+[Experiment roadmap](docs/porffor-roadmap.md) ·
+[Fixes to send to Porffor](docs/porffor-upstream.md)
 
 ## Docs
 
-- [Build](docs/build.md)
-- [Patches](docs/patches.md)
-- [Targets](docs/targets.md)
-- [Performance](docs/performance.md): benchmarks and the start-up profile
-- [Upstream candidates](docs/upstream.md): fixes worth sending upstream regardless of scriptc
+- [Performance](docs/performance.md): benchmarks
+- [Upstream candidates](docs/upstream.md): fixes worth sending to other projects

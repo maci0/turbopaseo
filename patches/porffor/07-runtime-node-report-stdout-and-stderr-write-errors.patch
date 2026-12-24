@@ -1,17 +1,21 @@
+diff --git a/runtime/node/internal/bytes.js b/runtime/node/internal/bytes.js
+index 932eca8..533052f 100644
 --- a/runtime/node/internal/bytes.js
 +++ b/runtime/node/internal/bytes.js
-@@ -144,7 +144,7 @@
+@@ -144,7 +144,7 @@ const writeNative = (fd, data, bytes, len) => {
    FILE *file = f == 1 ? stdout : f == 2 ? stderr : NULL;
    if (file) {
-     if (fwrite(p, 1, n, file) != n) err = errno;
+     if (fwrite(p, 1, n, file) != n) ${err} = errno;
 -    fflush(file);
-+    if (fflush(file) == EOF && err == 0) err = errno;
++    if (fflush(file) == EOF && ${err} == 0) ${err} = errno;
    } else {
      for (size_t off = 0; off < n;) {
        const ssize_t w = write(f, p + off, n - off);
+diff --git a/runtime/node/process.js b/runtime/node/process.js
+index 4e1acf0..5f439fb 100644
 --- a/runtime/node/process.js
 +++ b/runtime/node/process.js
-@@ -222,7 +222,15 @@
+@@ -334,7 +334,15 @@ const writable = fd => {
    stream.write = (chunk, encoding, callback) => {
      if (typeof encoding === 'function') callback = encoding;
        else if (typeof chunk === 'string' && encoding != null && !/^utf-?8$/i.test(encoding)) chunk = Buffer.from(chunk, encoding);

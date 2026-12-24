@@ -1,10 +1,11 @@
 diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 9a78289..02d0282 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -2911,12 +2911,10 @@
+@@ -2918,12 +2918,10 @@ const typeAnnoToIrType = x => {
    return null;
  };
-
+ 
 -const extractTypeAnnotation = (decl, unwrapPromise = false) => {
 +const extractTypeAnnotation = decl => {
    let a = decl;
@@ -12,13 +13,13 @@ diff --git a/compiler/codegen.js b/compiler/codegen.js
    while (a.typeAnnotation && a.type !== 'TSFunctionType' && a.type !== 'TSConstructorType' && a.type !== 'TSTypePredicate') a = a.typeAnnotation;
 -  if (unwrapPromise && a.type === 'TSTypeReference' && a.typeName?.name === 'Promise') a = a.typeParameters?.params?.[0];
 -  if (!a) return {};
-
+ 
    let types = null, type = null, elementType = null, irType = null;
    if (a.typeName) {
-@@ -6509,9 +6507,9 @@
+@@ -6692,9 +6690,9 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
    funcs.push(func);
    funcsByIndex[func.index] = func;
-
+ 
 -  if (typedInput && decl.returnType) {
 -    // unwrap Promise<T> for async functions
 -    const { type, types, irType } = extractTypeAnnotation(decl.returnType, func.async && !func.generator);

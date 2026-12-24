@@ -1,0 +1,33 @@
+diff --git a/compiler/render.js b/compiler/render.js
+index fef7e18..c55bdb3 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -1690,7 +1690,6 @@ ${st}PORF_CC jsval porf_thk_bad(${dynThunkParams}) {
+   return JV_UNDEFINED;
+ }
+ `);
+-    // a switch, not a pointer table which needs a relocation per entry
+     const thunked = [], slow = [];
+     for (let i = 0; i < linkFuncs.length; i++) {
+       const f = linkFuncs[i];
+@@ -1709,10 +1708,16 @@ ${st}PORF_CC jsval porf_thk_bad(${dynThunkParams}) {
+       thunked.push(i);
+     }
+     const thunkArgs = [ 'ra', 'thisv', ...dynRegs().map((_, j) => `a${j}`) ].join(', ');
+-    emit(`${st}PORF_NOINLINE PORF_CC jsval porf_thk(${dynThunkParams}) {\n  switch (*(u32*)(MEM + (u32)ra)) {\n`);
+-    for (const i of thunked) emit(`    case ${i}u: return porf_thk_${i}(${thunkArgs});\n`);
+-    if (slow.length > 0) emit(`    ${slow.map(i => `case ${i}u:`).join(' ')} return porf_thk_slow(${thunkArgs});\n`);
+-    emit(`  }\n  return porf_thk_bad(${thunkArgs});\n}\n\n`);
++    // a table despite its relocations: a switch this size inlines every thunk and takes clang minutes in register allocation
++    const thunks = new Set(thunked), slows = new Set(slow);
++    const thunkCount = Math.max(-1, ...[ thunked.at(-1) ?? -1, slow.at(-1) ?? -1 ]) + 1;
++    emit(`static jsval (PORF_CC *const porf_thks[])(${dynThunkParams}) = {\n`);
++    for (let i = 0; i < thunkCount; i++) emit(`  porf_thk_${thunks.has(i) ? i : slows.has(i) ? 'slow' : 'bad'},\n`);
++    emit(`  porf_thk_bad\n};
++${st}PORF_NOINLINE PORF_CC jsval porf_thk(${dynThunkParams}) {
++  const u32 idx = *(u32*)(MEM + (u32)ra);
++  return porf_thks[idx < ${thunkCount}u ? idx : ${thunkCount}u](${thunkArgs});
++}\n\n`);
+ 
+     for (let n = 0; n <= DYN_REGS; n++) {
+       const regs = Array.from({ length: DYN_REGS }, (_, j) => j < n ? `a${j}` : 'JV_UNDEFINED');

@@ -1,8 +1,8 @@
 diff --git a/compiler/builtins/regexp.ts b/compiler/builtins/regexp.ts
-index 4538d73..4d89433 100644
+index 775ec8b..ab3bc33 100644
 --- a/compiler/builtins/regexp.ts
 +++ b/compiler/builtins/regexp.ts
-@@ -3910,6 +3910,14 @@ export const __Porffor_regex_interpretFrom = (regexp: RegExp, input: any, mode:
+@@ -3961,6 +3961,14 @@ export const __Porffor_regex_interpretFrom = (regexp: RegExp, input: any, mode:
    return result;
  };
  
@@ -17,7 +17,7 @@ index 4538d73..4d89433 100644
  export const __RegExp_prototype_source$get = function (this: any) {
    if (Porffor.type(this) != Porffor.TYPES.regexp) {
      if (Porffor.object.isObject(this)) if (this === __Porffor_object_getHiddenPrototype(Porffor.TYPES.regexp)) return '(?:)';
-@@ -3919,12 +3927,13 @@ export const __RegExp_prototype_source$get = function (this: any) {
+@@ -3970,12 +3978,13 @@ export const __RegExp_prototype_source$get = function (this: any) {
    const srcType: i32 = Porffor.IR.loadU8(this, 22);
    if (src == 0 || (src as bytestring).length == 0) return '(?:)';
    const pattern: any = Porffor.as(src, srcType);
@@ -32,7 +32,7 @@ index 4538d73..4d89433 100644
      if (Porffor.fastOr(c == 47, c == 10, c == 13, c == 0x2028, c == 0x2029)) {
        needsEscape = true;
        break;
-@@ -3933,38 +3942,44 @@ export const __RegExp_prototype_source$get = function (this: any) {
+@@ -3984,38 +3993,44 @@ export const __RegExp_prototype_source$get = function (this: any) {
    }
    if (!needsEscape) return pattern;
  

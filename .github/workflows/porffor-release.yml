@@ -7,6 +7,7 @@ on:
       - '.gitmodules'
       - 'Makefile'
       - 'native/**'
+      - 'porffor-revision'
       - 'patches/**'
       - 'scripts/**'
       - 'tp/**'
@@ -33,8 +34,6 @@ jobs:
     name: Build and verify Linux x64
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env:
-      PORFFOR_REVISION: 09fd45a0898e845950c883cbe124c1d7b883f96e
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
@@ -55,21 +54,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libuv1-dev libssl-dev \
             libbrotli-dev libzstd-dev zlib1g-dev libsqlite3-0
+      # Porffor recompiles only the C units whose content changed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/porffor
+          key: porffor-units-${{ hashFiles('porffor-revision', 'patches/**', 'Makefile') }}
+          restore-keys: porffor-units-
       - name: Prepare pinned Porffor compiler
-        run: |
-          compiler="$RUNNER_TEMP/porffor"
-          git init "$compiler"
-          git -C "$compiler" fetch --depth=1 https://github.com/CanadaHonk/porffor.git "$PORFFOR_REVISION"
-          git -C "$compiler" checkout --detach FETCH_HEAD
-          for patch in "$GITHUB_WORKSPACE"/patches/porffor/*.patch; do
-            git -C "$compiler" apply --check "$patch"
-            git -C "$compiler" apply "$patch"
-          done
-          (cd "$compiler" && node --experimental-import-text compiler/precompile.js)
-          printf 'PORF=node --max-old-space-size=8192 --experimental-import-text %s/runtime/index.js\n' "$compiler" >> "$GITHUB_ENV"
+        run: make porffor-compiler
       - name: Build release assets
         run: |
-          make porffor-async-return-check porffor-sqlite-check porffor-web-stream-check porffor-stdio-check
+          make porffor-smoke
           make porffor-deps
           make dist
       - name: Verify the installed archive

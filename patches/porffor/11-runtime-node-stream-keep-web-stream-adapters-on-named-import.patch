@@ -1,5 +1,5 @@
 diff --git a/runtime/node/internal/streams/readable.js b/runtime/node/internal/streams/readable.js
-index 0dd8ec0..400ea54 100644
+index f386d89..a35633b 100644
 --- a/runtime/node/internal/streams/readable.js
 +++ b/runtime/node/internal/streams/readable.js
 @@ -1,3 +1,4 @@
@@ -7,11 +7,12 @@ index 0dd8ec0..400ea54 100644
  import { Buffer } from '../../buffer.js';
  import { StringDecoder } from '../../string_decoder.js';
  import process from '../../process.js';
-@@ -832,3 +833,6 @@ Readable.from = (iterable, opts) => {
-   });
-   return readable;
- };
+@@ -855,3 +856,7 @@ Readable.prototype.every = operators.every;
+ Readable.prototype.find = operators.find;
+ Readable.prototype.reduce = operators.reduce;
+ Readable.prototype.toArray = operators.toArray;
 +
++// here, not in stream.js: named imports of Readable skip that module
 +Object.defineProperty(Readable, 'toWeb', { value: newReadableStreamFromStreamReadable, writable: true, configurable: true });
 +Object.defineProperty(Readable, 'fromWeb', { value: newStreamReadableFromReadableStream, writable: true, configurable: true });
 diff --git a/runtime/node/internal/streams/writable.js b/runtime/node/internal/streams/writable.js
@@ -43,7 +44,7 @@ index 082e55b..7330c42 100644
 +import { abortError, errInvalidArgType } from '../errors.js';
  import { ReadableStream } from './readablestream.js';
 +import { WritableStream } from './writablestream.js';
-
+ 
  export const newReadableStreamFromStreamReadable = streamReadable => {
    const objectMode = streamReadable.readableObjectMode;
 @@ -58,3 +59,47 @@ export const newStreamReadableFromReadableStream = (readableStream, { highWaterM
@@ -95,21 +96,21 @@ index 082e55b..7330c42 100644
 +  return stream;
 +};
 diff --git a/runtime/node/stream.js b/runtime/node/stream.js
-index c3b3c7f..9a9d1ba 100644
+index 6a6cb38..30a9ebb 100644
 --- a/runtime/node/stream.js
 +++ b/runtime/node/stream.js
-@@ -7,7 +7,6 @@ import { pipeline } from './internal/streams/pipeline.js';
+@@ -8,7 +8,6 @@ import { compose } from './internal/streams/compose.js';
  import { destroyer, errorOrDestroy } from './internal/streams/destroy.js';
  import { eos, addAbortSignal } from './internal/streams/end-of-stream.js';
- import { getDefaultHighWaterMark, isDestroyed, isDisturbed, isErrored, isReadable, isWritable } from './internal/streams/utils.js';
+ import { getDefaultHighWaterMark, setDefaultHighWaterMark, isDestroyed, isDisturbed, isErrored, isReadable, isWritable } from './internal/streams/utils.js';
 -import { newReadableStreamFromStreamReadable, newStreamReadableFromReadableStream } from './internal/webstreams/adapters.js';
  import promises, { pipeline as promisesPipeline, finished as promisesFinished } from './stream/promises.js';
  import { nextTick } from './internal/loop.js';
-
-@@ -44,9 +43,6 @@ const duplexPair = options => {
+ 
+@@ -45,9 +44,6 @@ const duplexPair = options => {
    return [ side0, side1 ];
  };
-
+ 
 -Readable.fromWeb = newStreamReadableFromReadableStream;
 -Readable.toWeb = newReadableStreamFromStreamReadable;
 -

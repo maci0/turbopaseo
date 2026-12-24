@@ -6,6 +6,95 @@ TypeScript tree, and fix the differences. Rust Anything calls these steps
 `app record`, `app replay` and `app lift`.
 [Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
 
+## Paseo v0.22.4 rebase
+
+2026-12-24. Both submodules pin `c0accf5796c054f3c5a7efb20db2e85ea9af049e`, 647
+upstream commits after v0.20.1. The source patch has two layers:
+
+- **Porffor changes** (36 files), merged by hand onto the new code.
+- **Shared performance changes**, taken from Paseo Bun `0.22.4-bun.2` at
+  `99b3d4dbbea09e858c3a67832aebf849bd9c7e87`. They cover the files the v0.20.1 patch
+  already changed, plus the helpers those now import. The Bun versions of these files
+  also contain newer optimisations, so the patch adds about 43,000 lines, up from
+  16,000. Bun AOT, desktop packaging, latency probes, and the newer file explorer and
+  session store changes stay out.
+
+Changes the new release needed:
+
+- The native plugin registry gains `mistral-vibe-provider` (21 built-ins).
+- Upstream's validator generator now deduplicates and initialises lazily. It runs once
+  per batch of 24, giving 13 modules of at most 608 KB with no run-time code
+  generation, and exports the type that the index module has to name.
+- Upstream installs its `zod-aot` fork from a tarball URL, which npm 12 refuses by
+  default. `make porffor-deps` passes `--allow-remote=root`; the lockfile hash still
+  applies.
+- Seven files changed by the v0.20.1 patch no longer exist upstream, so those edits are
+  gone: the old sidebar, agent list and sessions screens, with their tests.
+
+Verified under Node 26: typecheck of every package in the patch, lint and format of
+all 353 changed source files, and the unit tests beside them, compared with untouched
+v0.22.4 on the same host. The client and app tests pass. On the server, 49 of 65 files passed in the first run and
+the other 16 were rerun on both trees. No test fails here that passes upstream. The
+same four tests fail on both, one in `bootstrap.smoke`, two in `plugins/builtin` and
+one in `workspace-directory`. Four files (`plugins/compiler`, `plugins/runtime`,
+`checkout-git`, `directory-suggestions`) reached the 15-minute limit on both trees
+with every completed test passing or, in one case, passing on a longer retry. One
+protocol test that runs `tsc` exceeds its fixed 30 s limit on both trees on this
+loaded host.
+
+### Native verification
+
+Porffor moved to alpha 28 (`728a70c`) the same day. Linux x64 binaries built with
+`-O2` passed, without Node on the daemon's path:
+
+- the eight recorded CLI cases;
+- `porffor-daemon-check.py --builtins --terminal-restart`, twice: start, status, agent
+  and provider listing, all built-in plugins, a terminal kept across a daemon restart,
+  and shutdown;
+- the PTY, bcrypt, terminal wire, SQLite, signal, stream, regular expression and Silero
+  VAD checks;
+- Paseo's stale-lock, ephemeral-port and Cursor tests driven through the native CLI.
+
+The smoke checks also pass on Ubuntu 24.04 with OpenSSL 3.0.13 and libuv 1.48.
+
+Paseo v0.22 connects the local CLI through a private Unix socket and hands accepted
+sockets to its HTTP server with `emit("connection")`. Porffor's HTTP server is built on
+uWebSockets and ignores that, so every local command timed out. On Porffor the socket
+now has its own HTTP server, which forwards requests and upgrades. The directory and
+socket permissions and the readiness check are unchanged.
+
+Known gap: SQLite's checkpoint worker runs from a source string, which Porffor cannot
+do. Paseo logs a warning and checkpoints on the daemon thread.
+
+The installed release archive was then checked further on the development host:
+
+| Check | Result |
+| --- | --- |
+| Full CLI suite | 50 of 52 pass. `44-usage` installs an external plugin and `46-daemon-terminal-worker-upgrade` cannot find `node-pty` in its own npm install. Both also fail on Node here, `44-usage` for a different reason. |
+| Browser app, 37 Playwright spec files | 352 tests pass. Most ran before the last two fixes below (validator, Claude command); five files were rerun after them. Four fail because they install an external plugin. One redraw-rate test fails about one run in three, on Node too. Two skip and three did not run after a failure. |
+| Claude (Haiku) | Run, follow-up, tool use, permission allow and deny, stop, resume after a daemon restart, `--output-schema`, and a `["node", "cli.js"]` command. |
+| OpenCode | Run and follow-up. |
+| Codex | Starts and reports provider errors. No completed turn: the account was at its usage limit. |
+| Relay | Paseo's end-to-end test against a local relay, 2 of 2. |
+| Speech | Piper to Whisper round trip. |
+
+These runs found five native faults, all fixed in the Paseo patch:
+
+- File and folder search returned nothing, because its worker runs from a source string.
+  The calls now use the daemon's own thread pool, where each stuck call holds one thread.
+- `paseo run --output-schema` failed, because ajv generates code. Porffor builds use an
+  interpreting validator, tested against ajv. OpenCode structured output and MCP clients
+  use it too, but were not run natively.
+- `agent logs --follow` and `agent attach` did not stop when their reader closed stdout.
+- A Claude command of `node` or `bun` made the worker launch itself.
+- Installing an external plugin started a second daemon in the same home. It now fails
+  with an error saying that only built-in plugins are supported.
+
+Not checked: Copilot, Pi and Gemini, which are not installed here, and the CI workflows.
+
+To run Paseo's browser tests against a native daemon, set `PASEO_TEST_DAEMON` to the
+absolute path of `paseo-daemon`.
+
 ## Paseo v0.20.1 rebase
 
 Both submodules pin `ccec0727196aa4790a681349656ac01bdd51100e`.

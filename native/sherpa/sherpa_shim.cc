@@ -1,12 +1,12 @@
-// Fixed-signature wrappers over sherpa-onnx's C API (v1.12.28) for scriptc FFI.
+// Fixed-signature wrappers over sherpa-onnx's C API (v1.12.28) for FFI.
 //
-// scriptc passes strings and byte spans as (pointer, length) pairs that are
+// Callers pass strings and byte spans as (pointer, length) pairs that are
 // borrowed for the call and not NUL-terminated, cannot pass structs, and cannot
 // return strings or byte spans. So configs are built field by field through a
 // keyed builder, objects cross as opaque `pointer` handles, and results are
 // copied into caller-owned `mutable-bytes` buffers.
 //
-// Every exported function catches all C++ exceptions: scriptc forbids unwinding
+// Every exported function catches all C++ exceptions: they must not unwind
 // across the FFI boundary. A caught exception becomes the function's error
 // result, and its message is kept for sx_last_error.
 //

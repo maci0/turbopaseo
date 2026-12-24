@@ -1,18 +1,18 @@
 diff --git a/runtime/node/perf_hooks.js b/runtime/node/perf_hooks.js
-index 372a044..2dc6be8 100644
+index 9d60ff7..e3eb158 100644
 --- a/runtime/node/perf_hooks.js
 +++ b/runtime/node/perf_hooks.js
 @@ -1,4 +1,4 @@
 -import { setImmediate } from './timers.js';
 +import { clearInterval, setImmediate, setInterval } from './timers.js';
- 
- const perf = performance;
- const timeOrigin = Date.now() - perf.now();
-@@ -79,4 +79,68 @@ Object.assign(perf, {
+ import { DOMException } from './internal/domexception.js';
+ import { structuredClone } from './internal/web.js';
+ import { codedError, errIllegalConstructor } from './internal/errors.js';
+@@ -223,4 +223,68 @@ Object.assign(perf, {
    }
  });
  
--export default { performance: perf, PerformanceObserver };
+-export default { performance: perf, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver };
 +class EventLoopDelayMonitor {
 +  constructor(resolution) {
 +    this._resolution = resolution;
@@ -77,4 +77,4 @@ index 372a044..2dc6be8 100644
 +  return new EventLoopDelayMonitor(resolution);
 +}
 +
-+export default { performance: perf, PerformanceObserver, monitorEventLoopDelay };
++export default { performance: perf, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, monitorEventLoopDelay };

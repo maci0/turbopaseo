@@ -1,6 +1,6 @@
 /*
- * Pseudo-terminal shim for scriptc's FFI, replacing node-pty on Linux and
- * macOS. See README.md for the TypeScript side and the event contract.
+ * Pseudo-terminal shim called through Porffor's node:ffi, replacing node-pty on
+ * Linux and macOS. See native/porffor/pty.mjs for the JavaScript side.
  *
  * Each spawned child owns one slot. Two detached threads serve a slot:
  *   waiter: blocks in waitid() until the child exits, then reaps it.

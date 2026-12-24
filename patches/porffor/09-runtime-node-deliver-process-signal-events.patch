@@ -1,13 +1,13 @@
 diff --git a/runtime/node/internal/uv.js b/runtime/node/internal/uv.js
-index 5f41544..72c156e 100644
+index e6de0d7..489e707 100644
 --- a/runtime/node/internal/uv.js
 +++ b/runtime/node/internal/uv.js
 @@ -8,7 +8,7 @@ Porffor.link`static libuv`;
  Porffor.c`
  #include <uv.h>
  
--enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK };
-+enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_SIGNAL };
+-enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_RECV, PORF_UV_SEND };
++enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_RECV, PORF_UV_SEND, PORF_UV_SIGNAL };
  
  typedef struct { i32 kind, id; i64 status; char *data; size_t len; } porf_uv_event;
  static porf_uv_event *porf_uv_events;
@@ -15,12 +15,12 @@ index 5f41544..72c156e 100644
  }
  
  typedef struct {
--  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; } h;
-+  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_signal_t signal; } h;
+-  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_udp_t udp; } h;
++  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_udp_t udp; uv_signal_t signal; } h;
    i32 id;
  } porf_uv_handle;
  
-@@ -33,6 +33,7 @@ typedef struct { uv_work_t req; i32 id; void (*run)(void*); void *arg; } porf_uv
+@@ -35,6 +35,7 @@ typedef struct { struct sockaddr_storage addr; char data[]; } porf_uv_datagram;
  
  static uv_loop_t *porf_uv_loop;
  static uv_timer_t porf_uv_wake;
@@ -28,27 +28,27 @@ index 5f41544..72c156e 100644
  static char *porf_uv_buf;
  
  #define PORF_UV_ID(x) ((porf_uv_handle*)(x))->id
-@@ -84,6 +85,10 @@ static void porf_uv_close_cb(uv_handle_t *h) {
+@@ -86,6 +87,10 @@ static void porf_uv_close_cb(uv_handle_t *h) {
    free(h);
  }
  
-+static void porf_uv_signal_cb(uv_signal_t *h, i32 signal) {
-+  porf_uv_push(PORF_UV_SIGNAL, PORF_UV_ID(h), signal, NULL, 0);
++static void porf_uv_signal_cb(uv_signal_t *h, int signum) {
++  porf_uv_push(PORF_UV_SIGNAL, PORF_UV_ID(h), signum, NULL, 0);
 +}
 +
  // ip text into s, returns the port and sets *family to 4 or 6
  static i32 porf_uv_name(const struct sockaddr *addr, char *s, i32 *family) {
    if (addr->sa_family == AF_INET6) {
-@@ -197,7 +202,7 @@ uv_unref((uv_handle_t*)&porf_uv_wake);`;
+@@ -218,7 +223,7 @@ uv_unref((uv_handle_t*)&porf_uv_wake);`;
  };
  init();
  
--export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9;
-+export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, SIGNAL = 10;
+-export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, RECV = 10, SEND = 11;
++export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, RECV = 10, SEND = 11, SIGNAL = 12;
  export const EOF = -4095;
- export const [ ETIMEDOUT, EADDRINUSE ] = (() => {
-   let timedOut = 0, inUse = 0;
-@@ -232,6 +237,39 @@ const dispatch = (kind, id, status, p, n) => {
+ export const [ ETIMEDOUT, EADDRINUSE, EBADF, EINVAL ] = (() => {
+   let timedOut = 0, inUse = 0, badFd = 0, invalid = 0;
+@@ -276,6 +281,38 @@ const dispatch = (kind, id, status, p, n) => {
    drain();
  };
  
@@ -58,89 +58,67 @@ index 5f41544..72c156e 100644
 +  });
 +  let handle = 0, status = 0;
 +  Porffor.c`{
-+  porf_uv_handle *h = porf_uv_new(porf_jv_val(id));
++  porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
 +  i32 err = uv_signal_init(porf_uv_loop, &h->h.signal);
 +  if (err) {
 +    free(h);
-+    status = err;
 +  } else {
-+    handle = (f64)(u64)h;
-+    err = uv_signal_start(&h->h.signal, porf_uv_signal_cb, (i32)porf_jv_val(signum));
++    ${handle} = (f64)(u64)h;
++    err = uv_signal_start(&h->h.signal, porf_uv_signal_cb, (i32)porf_jv_val(${signum}));
 +    if (err) {
 +      uv_close(&h->h.handle, porf_uv_close_cb);
-+      status = err;
 +    } else {
 +      uv_unref(&h->h.handle);
 +      porf_uv_signal_count++;
 +    }
 +  }
++  ${status} = err;
 +}`;
 +  if (!handle) release(id);
 +  return [ handle, status ];
 +};
 +
 +export const stopSignal = handle => {
-+  Porffor.c`uv_signal_stop(&PORF_UV_H(handle)->h.signal);
++  Porffor.c`uv_signal_stop(&PORF_UV_H(${handle})->h.signal);
 +porf_uv_signal_count--;
-+uv_close(&PORF_UV_H(handle)->h.handle, porf_uv_close_cb);`;
++uv_close(&PORF_UV_H(${handle})->h.handle, porf_uv_close_cb);`;
 +};
 +
  const pollEvents = () => {
    let kind = 0, id = 0, status = 0, p = 0, n = 0;
    for (;;) {
-@@ -254,7 +292,17 @@ const pollEvents = () => {
+@@ -298,7 +335,17 @@ const pollEvents = () => {
  // wait for i/o, at most timeout ms (-1 forever)
  const poll = timeout => {
    Porffor.c`if (!uv_loop_alive(porf_uv_loop)) {
--  if (porf_jv_val(timeout) > 0) porf_idle_sleep(porf_jv_val(timeout));
-+  if (porf_uv_signal_count > 0 && porf_jv_val(timeout) >= 0) {
-+    // A referenced JS timer keeps the process alive even without referenced libuv handles.
+-  if (porf_jv_val(${timeout}) > 0) porf_idle_sleep(porf_jv_val(${timeout}));
++  if (porf_uv_signal_count > 0 && porf_jv_val(${timeout}) >= 0) {
++    // a js timer keeps the process alive here, signals must still wake it
 +    uv_update_time(porf_uv_loop);
-+    uv_timer_start(&porf_uv_wake, porf_uv_noop, (u64)ceil(porf_jv_val(timeout)), 0);
++    uv_timer_start(&porf_uv_wake, porf_uv_noop, (u64)ceil(porf_jv_val(${timeout})), 0);
 +    uv_ref((uv_handle_t*)&porf_uv_wake);
 +    uv_run(porf_uv_loop, UV_RUN_ONCE);
 +    uv_timer_stop(&porf_uv_wake);
 +    uv_unref((uv_handle_t*)&porf_uv_wake);
-+  } else if (porf_jv_val(timeout) > 0) {
-+    porf_idle_sleep(porf_jv_val(timeout));
++  } else if (porf_jv_val(${timeout}) > 0) {
++    porf_idle_sleep(porf_jv_val(${timeout}));
 +  }
- } else if (porf_jv_val(timeout) == 0) {
+ } else if (porf_jv_val(${timeout}) == 0) {
    porf_scrub_stack();
    uv_run(porf_uv_loop, UV_RUN_NOWAIT);
 diff --git a/runtime/node/process.js b/runtime/node/process.js
-index 6443180..481c886 100644
+index 5f439fb..951e25e 100644
 --- a/runtime/node/process.js
 +++ b/runtime/node/process.js
 @@ -5,6 +5,7 @@ import { onBeforeExit, onExit, nextTick, setUncaughtHandler, run, activeResource
- import { errUnhandledRejection } from './internal/errors.js';
- import { parseFileMode } from './internal/validators.js';
+ import { errInvalidArgType, errInvalidArgValue, errUncaughtExceptionCaptureAlreadySet, errUnhandledRejection } from './internal/errors.js';
+ import { parseFileMode, validateFunction, validateObject } from './internal/validators.js';
  import { writeFd, adoptBytes, errnoError, signalNumber, cStrings } from './internal/bytes.js';
 +import { startSignal, stopSignal, errName } from './internal/uv.js';
  import { getcwd, setCwd, platform } from './internal/host.js';
+ import { readEnvFile } from './internal/dotenv.js';
  
- Porffor.c`
-@@ -281,6 +282,12 @@ hrtime.bigint = () => {
-   return BigInt(s) * 1000000000n + BigInt(ns);
- };
- 
-+const startedAt = monotonic();
-+const uptime = () => {
-+  const [ seconds, nanoseconds ] = hrtime(startedAt);
-+  return seconds + nanoseconds / 1e9;
-+};
-+
- const memoryUsage = () => ({ rss: maxRss(), heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 });
- memoryUsage.rss = maxRss;
- 
-@@ -323,6 +330,7 @@ const process = Object.assign(new Process(), {
-   stdout: writable(1),
-   stderr: writable(2),
-   hrtime,
-+  uptime,
-   memoryUsage,
-   cwd,
-   // replaces this process, only returning by throwing
-@@ -413,6 +421,24 @@ const fatal = (err, code = 1) => {
+@@ -565,6 +566,24 @@ const fatal = (err, code = 1) => {
    process.reallyExit(Number(process.exitCode));
  };
  
@@ -162,6 +140,6 @@ index 6443180..481c886 100644
 +  signalListeners.delete(name);
 +});
 +
- const triggerUncaught = (err, origin) => {
-   try {
-     process.emit('uncaughtExceptionMonitor', err, origin);
+ let captureCallback = null;
+ const auxiliaryCallbacks = [];
+ 

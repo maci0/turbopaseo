@@ -10,9 +10,16 @@ PASEO := $(WORK_DIR)/paseo
 PATCH_DIR := $(ROOT)/patches
 BUILD_DIR := $(ROOT)/builds
 DIST_DIR := $(ROOT)/dist
-PORF ?= porf
-PORFFOR_OPT ?= -O0
-PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT) -j=1 --compress-data
+# porffor-revision pins upstream's latest release; `make porffor-latest` moves it.
+# Each revision and patch set gets its own checkout, so a change never reuses a stale one.
+PORFFOR_REPO ?= https://github.com/CanadaHonk/porffor.git
+PORFFOR_REVISION := $(shell cat "$(ROOT)/porffor-revision")
+PORFFOR_KEY := $(shell cat "$(ROOT)/porffor-revision" "$(PATCH_DIR)"/porffor/*.patch | git hash-object --stdin | cut -c1-12)
+PORFFOR_DIR ?= $(ROOT)/.scratch/porffor/$(PORFFOR_KEY)
+PORF ?= $(NODE) --max-old-space-size=8192 --experimental-import-text $(PORFFOR_DIR)/runtime/index.js
+PORFFOR_JOBS ?= 4
+PORFFOR_OPT ?= -O2 -s -j=$(PORFFOR_JOBS)
+PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT) --compress-data
 NPM ?= npm
 NODE ?= node
 
@@ -49,6 +56,27 @@ endif
 
 .PHONY: help host daemon tp dist FORCE work source-patches patches paseo-build paseo-deps paseo-check clean distclean
 
+.PHONY: porffor-compiler porffor-latest porffor-smoke
+porffor-compiler: $(PORFFOR_DIR)/.ready
+$(PORFFOR_DIR)/.ready:
+	git init -q "$(PORFFOR_DIR)"
+	git -C "$(PORFFOR_DIR)" fetch -q --depth=1 $(PORFFOR_REPO) $(PORFFOR_REVISION)
+	git -C "$(PORFFOR_DIR)" checkout -q --force --detach $(PORFFOR_REVISION)
+	@set -e; for patch in "$(PATCH_DIR)"/porffor/*.patch; do git -C "$(PORFFOR_DIR)" apply "$$patch"; done
+	cd "$(PORFFOR_DIR)" && $(NODE) --experimental-import-text compiler/precompile.js
+	touch "$@"
+
+# Pins the latest release and checks our patches on it. If a patch no longer applies,
+# this fails and leaves the new revision in place for porting.
+porffor-latest:
+	@set -eu; line=$$(git ls-remote --tags $(PORFFOR_REPO) 'alpha-*' | sed 's|refs/tags/||' | sort -k2 -V | tail -1); \
+	  test -n "$$line"; echo "latest Porffor release: $$line"; \
+	  printf '%s\n' "$$line" | cut -f1 > "$(ROOT)/porffor-revision"
+	$(MAKE) porffor-smoke
+
+porffor-smoke: porffor-regexp-check porffor-event-loop-delay-check porffor-signal-check \
+  porffor-async-return-check porffor-sqlite-check porffor-web-stream-check porffor-stdio-check
+
 host: porffor-cli
 
 daemon: porffor-supervisor porffor-worker
@@ -61,6 +89,9 @@ help:
 	@echo "make host             link the Porffor CLI"
 	@echo "make daemon           link the Porffor supervisor, daemon and terminal worker"
 	@echo "make tp               Porffor install manager ($(BUILD_DIR)/tp-$(HOST_NAME))"
+	@echo "make porffor-compiler fetch, patch and prepare the pinned Porffor compiler"
+	@echo "make porffor-latest   pin Porffor's latest release and run the smoke checks on it"
+	@echo "make porffor-smoke    run the small native checks"
 	@echo "make porffor-deps     install the pinned CLI and daemon dependencies"
 	@echo "make porffor-cli      link the Porffor CLI"
 	@echo "make porffor-supervisor  link the Porffor daemon supervisor"
@@ -95,10 +126,11 @@ paseo-deps: porffor-deps
 
 # Build the workspace packages and the daemon runtime assets from patched source.
 paseo-build:
-	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/protocol
-	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/relay
-	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/client
-	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/highlight
+	cd $(PASEO) && { $(NPM) run build --workspace=@getpaseo/protocol & protocol=$$!; \
+	  $(NPM) run build --workspace=@getpaseo/relay & relay=$$!; \
+	  $(NPM) run build --workspace=@getpaseo/highlight & highlight=$$!; \
+	  wait $$protocol && wait $$relay && wait $$highlight; }
+	cd $(PASEO) && $(NPM) run build:only --workspace=@getpaseo/client
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/plugin
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/server
 	cd "$(PASEO)" && $(NPM) run postinstall
@@ -118,12 +150,13 @@ FORCE:
 # tp is compiled directly by Porffor from its TypeScript entry point.
 tp: $(BUILD_DIR)/tp-$(HOST_NAME)
 
-$(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts FORCE
+$(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts porffor-compiler FORCE
 	mkdir -p "$(BUILD_DIR)"
 	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
 
+# npm 12 refuses tarball URLs by default. Upstream pins its zod-aot fork by URL and hash.
 porffor-deps: work
-	cd "$(PASEO)" && $(NPM) ci --include-workspace-root --ignore-scripts --no-audit --no-fund \
+	cd "$(PASEO)" && $(NPM) ci --allow-remote=root --include-workspace-root --ignore-scripts --no-audit --no-fund \
 	  --workspace=@getpaseo/app --workspace=@getpaseo/builtin-plugins --workspace=@getpaseo/cli --workspace=@getpaseo/client \
 	  --workspace=@getpaseo/highlight --workspace=@getpaseo/plugin \
 	  --workspace=@getpaseo/protocol --workspace=@getpaseo/relay \
@@ -139,7 +172,7 @@ endef
 
 porffor-patches: source-patches patches
 
-porffor-build: porffor-patches
+porffor-build: porffor-compiler porffor-patches
 	$(MAKE) paseo-build
 
 porffor-cli: porffor-build
@@ -177,24 +210,24 @@ $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB): $(ROOT)/native/pty/pty.c
 .PHONY: porffor-terminal-worker porffor-terminal-check porffor-pty-check porffor-xterm
 porffor-xterm:
 	$(NODE) "$(PASEO)/node_modules/typescript/bin/tsc" -p "$(ROOT)/native/xterm/tsconfig.json" --noEmit false --outDir "$(BUILD_DIR)/porffor/xterm"
-porffor-pty-check: $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
+porffor-pty-check: porffor-compiler $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/pty-smoke.mjs" -o "$(BUILD_DIR)/porffor/pty-smoke"
 	"$(BUILD_DIR)/porffor/pty-smoke"
 
 .PHONY: porffor-regexp-check
-porffor-regexp-check:
+porffor-regexp-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/regexp-smoke.mjs" -o "$(BUILD_DIR)/porffor/regexp-smoke"
 	"$(BUILD_DIR)/porffor/regexp-smoke"
 
 .PHONY: porffor-bcrypt-check
-porffor-bcrypt-check: porffor-patches
+porffor-bcrypt-check: porffor-compiler porffor-patches
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "--alias:bcryptjs=$(PASEO)/node_modules/bcryptjs/index.js" "$(ROOT)/native/porffor/bcrypt-smoke.mjs" -o "$(BUILD_DIR)/porffor/bcrypt-smoke"
 	"$(BUILD_DIR)/porffor/bcrypt-smoke"
 
 .PHONY: porffor-event-loop-delay-check
-porffor-event-loop-delay-check:
+porffor-event-loop-delay-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/event-loop-delay-smoke.mjs" -o "$(BUILD_DIR)/porffor/event-loop-delay-smoke"
 	"$(BUILD_DIR)/porffor/event-loop-delay-smoke"
@@ -241,7 +274,7 @@ porffor-speech-worker: porffor-build $(SHERPA_HEADER)
 	mkdir -p "$(BUILD_DIR)/porffor/assets"
 	cp "$(PASEO)/packages/server/src/server/speech/providers/local/sherpa/assets/silero_vad.onnx" "$(BUILD_DIR)/porffor/assets/"
 
-porffor-speech-check:
+porffor-speech-check: porffor-compiler
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-speech-check.mjs" -o "$(BUILD_DIR)/porffor/speech-check"
 	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/speech-check" "$(PORFFOR_TEST_SPEECH_WORKER)" $(if $(PORFFOR_SPEECH_MODELS),"$(abspath $(PORFFOR_SPEECH_MODELS))")
 endif
@@ -261,23 +294,28 @@ PORFFOR_DAEMON_TEST_FLAGS ?= --terminal-restart
 PORFFOR_TEST_SPEECH_WORKER ?= $(BUILD_DIR)/porffor/paseo-speech-worker
 PYTHON ?= python3
 
-.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check porffor-web-stream-check porffor-stdio-check
-porffor-web-stream-check:
+.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check porffor-web-stream-check porffor-stdio-check porffor-signal-check
+porffor-web-stream-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-web-stream-check.mjs" -o "$(BUILD_DIR)/porffor/web-stream-check"
 	PATH="$(PORFFOR_TEST_RUNTIME_PATH)" "$(BUILD_DIR)/porffor/web-stream-check"
 
-porffor-stdio-check:
+porffor-stdio-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-stdio-check.mjs" -o "$(BUILD_DIR)/porffor/stdio-check"
 	$(PYTHON) -c 'import os, subprocess, sys; reader, writer = os.pipe(); os.close(reader); subprocess.run([sys.argv[1]], stdout=writer, check=True); os.close(writer)' "$(BUILD_DIR)/porffor/stdio-check"
 
-porffor-async-return-check:
+porffor-signal-check: porffor-compiler
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/signal-smoke.mjs" -o "$(BUILD_DIR)/porffor/signal-smoke"
+	"$(BUILD_DIR)/porffor/signal-smoke"
+
+porffor-async-return-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-async-return-check.ts" -o "$(BUILD_DIR)/porffor/async-return-check"
 	"$(BUILD_DIR)/porffor/async-return-check"
 
-porffor-sqlite-check:
+porffor-sqlite-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-sqlite-check.mjs" -o "$(BUILD_DIR)/porffor/sqlite-check"
 	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
