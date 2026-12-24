@@ -19,7 +19,7 @@ Rules for every experiment:
 
 | Experiment | Outcome |
 | --- | --- |
-| Native baseline | v0.22.4 links and passes the native checks, the CLI suite and 37 browser spec files locally, apart from external plugins. CI has not run it. |
+| Native baseline | v0.22.4 links and passes the native checks, the CLI suite and 37 browser spec files locally, apart from external plugins. The release workflow passes. |
 | Optimisation level | `-O2 -s` is the default. `-O3` gained nothing measurable on Paseo. |
 | Slow paths | `daemon status` fell from 3.5 s to 40 ms of CPU, start and stop now beat Node. Most of it came with v0.22.4, not `-O2`: `-O0` status already took 42 to 47 ms. |
 | Latest Porffor | On alpha 28 with 12 patches. |
@@ -32,7 +32,6 @@ Details are in [performance](performance.md).
 
 | # | Experiment | Why now |
 | --- | --- | --- |
-| E1 | Release workflow on this branch | Confirms the local results on a clean machine |
 | E4 | GC and heap soak | Alpha 28 has a 2 GiB limit |
 | E7 | External plugins | The only feature known not to work |
 | E8 | Send compiler patches upstream | Each merged patch is one less to rebase |
@@ -40,13 +39,6 @@ Details are in [performance](performance.md).
 | E5 | Profile-guided build | Likely gain after `-O2`, experimental |
 | E6 | More binary size | The daemon worker is 87 MB |
 | E9 | Linux arm64 and macOS | Only Linux x64 is built |
-
-## E1: release workflow
-
-Run *Porffor release* on the rebased branch with `compare_performance` enabled. It builds,
-installs, runs the parity and speech checks, and benchmarks against npm Paseo.
-
-**Done when** it is green and its numbers are in [performance](performance.md).
 
 ## E2: idle CPU and small responses
 

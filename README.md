@@ -71,8 +71,8 @@ started the daemon in 0.8 s (Node: 3.2 s) with about half the memory.
 [Benchmarks](docs/performance.md)
 
 Claude and OpenCode agents, relay, speech and the browser app work natively. External
-plugins are not supported: only the built-in ones run. The release workflow has not run
-on this version, and other platforms are not built.
+plugins are not supported: only the built-in ones run. Only Linux x64
+is built, and the release workflow passes on Ubuntu 24.04.
 
 [Porffor verification and methodology](docs/porffor-port.md) ·
 [Research](docs/porffor-research.md) ·

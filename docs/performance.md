@@ -6,7 +6,7 @@
 the same patched source. Two interleaved rounds of `scripts/porffor-bench.py` with
 `--runs 3 --requests 100 --idle-seconds 8` and synthetic web assets (5 KB of HTML, a
 2.9 MB Brotli file). Each cell is the mean of the two rounds. Load moved single rounds
-by up to 40%, so small differences mean nothing. CI has not repeated this yet.
+by up to 40%, so small differences mean nothing.
 
 | Workload | Node | `-O2` (default) | `-O3` |
 | --- | ---: | ---: | ---: |
@@ -23,6 +23,23 @@ by up to 40%, so small differences mean nothing. CI has not repeated this yet.
 | Brotli asset, CPU per 100 requests | 1,655 ms | 540 ms | 540 ms |
 
 Node is ahead on the idle daemon and on small HTML responses.
+
+The [release workflow](https://github.com/maci0/turbopaseo/actions/runs/51597967634)
+compared the installed archive with npm Paseo v0.22.4, one round each on a GitHub runner:
+
+| Workload | Node | Porffor |
+| --- | ---: | ---: |
+| `--version`, CPU | 41 ms | 21 ms |
+| `ls`, CPU | 84 ms | 26 ms |
+| `daemon status`, stopped, CPU | 172 ms | 36 ms |
+| `daemon status`, running, CPU | 199 ms | 38 ms |
+| Daemon start, CPU | 3,120 ms | 580 ms |
+| Daemon start, wall | 2,282 ms | 746 ms |
+| Daemon stop, wall | 222 ms | 134 ms |
+| Daemon process-tree RSS | 499 MB | 243 MB |
+| Idle daemon, CPU | 50 ms | 40 ms |
+| HTML, CPU per 100 requests | 40 ms | 60 ms |
+| Brotli asset, CPU per 100 requests | 1,080 ms | 340 ms |
 
 `-O3` is not worth using. CLI commands execute within 1% of the same number of
 instructions as `-O2`; five CPU-bound programs saved 1 to 5%, and the binaries are

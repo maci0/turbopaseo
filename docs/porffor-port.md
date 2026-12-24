@@ -90,7 +90,12 @@ These runs found five native faults, all fixed in the Paseo patch:
 - Installing an external plugin started a second daemon in the same home. It now fails
   with an error saying that only built-in plugins are supported.
 
-Not checked: Copilot, Pi and Gemini, which are not installed here, and the CI workflows.
+The [release workflow](https://github.com/maci0/turbopaseo/actions/runs/51597967634)
+passes on Ubuntu 24.04. Its first run failed because Porffor's TLS and UDP code needed
+OpenSSL 3.3 and libuv 1.49; compiler patch 08 now covers both.
+
+Not checked: Copilot, Pi and Gemini, which are not installed here, and the scheduled
+Porffor update workflow.
 
 To run Paseo's browser tests against a native daemon, set `PASEO_TEST_DAEMON` to the
 absolute path of `paseo-daemon`.
