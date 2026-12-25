@@ -115,6 +115,48 @@ Verified quiet-host `v0.22.4-7` vs `v0.22.4-3` and Node `v24.22.3` (alternating 
   `preparePorfforTerminalWorkerRuntime`, content-addressed write skip in `opencode/bridge`,
   and earlier background terminal-worker launch overlapped with daemon keypair loading.
 
+Verified quiet-host `v0.22.4-8` vs `v0.22.4-3` and Node `v24.22.3` (alternating p50; full
+3-way table, 12-decade sweeps, and physical-floor breakdown in
+[performance.md](performance.md#paseo-v0224-8)):
+
+- Binaries: `134.91 MB` total across the 5 native executables vs `145.17 MB` in `v0.22.4-3`
+  (`-7.1%`; `paseo` `30.51 MB`, `paseo-daemon` `6.52 MB`, `paseo-worker` `84.81 MB`,
+  `paseo-speech-worker` `6.36 MB`, `paseo-terminal-worker` `6.72 MB`), with `.rela.dyn`
+  `1,344 B` vs `3.53 MB` (`-99.96%`).
+- CLI: `--version` `9.17 ms` (`8.30 ms` `wait4` median, `169` syscalls, `0`
+  `io_uring_setup` / `epoll_create1`; `5.72×` `v0.22.4-3`, `10.15×` Node), `--help`
+  `12.26 ms` (`8.26×` Node), `ls --json` `24.56 ms` (`6.90×` Node), `daemon status`
+  `45.88 ms` stopped / `55.69 ms` running (`6.79×`/`6.36×` Node).
+- Daemon: cold start `1,237.0 ms` p50 / `1,133 ms` min (`4.71×` Node wall; `1,060` vs
+  `7,320 ms` CPU, `6.91×` less; `28,262` vs `143,942` minor faults), stop `134.27 ms`
+  (`3.61×` Node), idle RSS/PSS `144.86 / 137.71 MB` (`3.27×`/`2.32×` smaller than Node),
+  end RSS/PSS `166.77 / 159.80 MB` (`3.55×`/`2.69×` smaller).
+- HTTP, WS, git, and `fs.watch`: 2.52 MB Brotli serial `1.60 ms` / `90 ms` CPU (`6.99×`
+  rps, `31.0×` less CPU than Node) and `c=8` `291.2 rps` (`699.9 MB/s`, `70 ms` CPU;
+  `2.43×` Node, `22.0×` less CPU); `/api/health` `c=8` 10K sweep `8,318 rps` (`1.73×`
+  `v0.22.4-3`, `1.07×` Node); WS connect `8.40 ms` fresh-daemon 1st / `5.67 ms` warm
+  (`1.60×`/`1.72×` Node); WS `c=16` `getDaemonStatus` `2,104.9 rps` (`10.53 ms` p95, `2.67×`
+  Node) and `fetchAgents` `4,860.9 rps` (`1.31×` Node); `checkoutStatus` `14.03 ms` (`1.76×`
+  Node), `checkoutDiff` `46.23 ms` warm / `249.7 ms` 1st cold (`14.89×` `v0.22.4-3`,
+  `10.61×` Node), `checkoutCommit` `75.27 ms` (`1.30×` Node); `fs.watch` 1,000-dir idle CPU
+  `70 ms` over 10 s (`0.7%`, `2.14×` less than Node) and `52.61 ms` change latency (50 ms
+  debounce floor).
+- 12-decade scaling (`scripts/porffor-scale-report.py`, all fits `R²_log ≥ 0.92`) and
+  physical floor: Porffor `-O2` reaches `436 MB/s` (`1.50×` Node) on `JSON.stringify` at
+  100 MB (Node hits V8's 512 MiB string cap) and beats Node on `fs.readFileSync` at `≤1 MB`
+  (Node leads at `≥10 MB`). Every measured axis sits near its physical or contract floor
+  (`ld.so` + 12 `.so` init `5.38 ms`, raw `git` exec `~30–35 ms`, 50 ms `fs.watch`
+  debounce, loopback copy, and the 21-plugin/terminal-worker readiness gate); no `>5–10%`
+  gain remains without architectural rewrites or parity/safety trade-offs.
+- Isolated release verification passed all checks: archive + `tp-linux-x64` SHA-256 and
+  install, `strace` (`0` `io_uring_setup` / `epoll_create1`), 8/8 CLI replay,
+  daemon/builtins/web-UI/terminal-restart, daemon log audit (5 files / 4,288 lines: `0`
+  WAL-checkpointer, `/home/runner/work/`, launcher, or lazy-import errors), 15/15 `agent
+  logs --follow` `EPIPE`, 100/100 `10×10` CLI burst, 600/600 TCP+Unix WS bursts,
+  `GIT_LITERAL_PATHSPECS=1` diff suite, interrupted terminal-worker copy recovery, `/mcp`
+  and `/_internal/mcp/agents` checks, and headless Chrome Playwright Web UI (`HTTP 200`,
+  `0` page/console/HTTP errors, `/ws` connected, live xterm terminal prompt).
+
 ## Single-submodule unification
 
 2026-12-25. `turbopaseo` now tracks a single `paseo` submodule on `maci0/paseo`
