@@ -246,9 +246,9 @@ std::mutex jobs_mutex;
 std::unordered_map<int32_t, TtsJob> jobs;
 int32_t next_job_id = 1;
 
-// The addon generates through the progress-callback entry point with a
-// callback that keeps going (non-streaming-tts.cc TtsGenerateWorker::Execute);
-// the same entry point is used here so the audio is produced the same way.
+// Uses the addon's entry point, so the audio is produced the same way: the
+// progress-callback one, with a callback that keeps going (non-streaming-tts.cc
+// TtsGenerateWorker::Execute).
 int32_t keep_generating(const float *, int32_t, float, void *) { return 1; }
 
 void run_tts_job(Tts *handle, int32_t job, std::string text, int32_t sid, float speed,

@@ -797,11 +797,11 @@ int32_t pty_strerror(int32_t code, uint8_t *out, size_t out_len) {
   return (int32_t)n;
 }
 
-/* Detach the calling process the way node's spawn({ detached: true }) detaches
- * a child, for a worker that scriptc's fork() started (fork has no detached or
- * fd stdio options): start a new session and process group, and point stderr
- * at log_path (appended, created 0600). Returns 0 or -errno; a failing step
- * leaves the steps before it done. */
+/* Detach the calling process as node's spawn({ detached: true }) does a child,
+ * for a worker started by scriptc's fork() (no detached or fd stdio options):
+ * start a new session and process group, and append stderr to log_path
+ * (created 0600). Returns 0 or -errno; a failing step leaves the steps before
+ * it done. */
 int32_t pty_detach_session(const uint8_t *log_path, size_t len) {
   char *path = copy_span(log_path, len);
   if (!path)

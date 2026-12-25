@@ -6,7 +6,7 @@
 the same patched source. Two interleaved rounds of `scripts/porffor-bench.py` with
 `--runs 3 --requests 100 --idle-seconds 8` and synthetic web assets (5 KB of HTML, a
 2.9 MB Brotli file). Each cell is the mean of the two rounds. Load moved single rounds
-by up to 40%, so small differences mean nothing.
+by up to 40%, so ignore small differences.
 
 | Workload | Node | `-O2` (default) | `-O3` |
 | --- | ---: | ---: | ---: |
@@ -90,25 +90,25 @@ slightly larger.
 ### Build time
 
 One C file, `porf_main.c`, held up the daemon worker: clang spent over 11 CPU minutes,
-mostly in register allocation, on a 56,000-case switch that dispatches dynamic calls. Our compiler
-patch 12 makes it a function table. That file now takes under 2 minutes, and no compiler
-process needs more than 1.6 GB. The first `-O2` worker build took 32 minutes with
+mostly in register allocation, on a 56,000-case switch that dispatches dynamic calls.
+Compiler patch 12 makes it a function table. The file now takes under 2 minutes, and no
+compiler process needs more than 1.6 GB. The first `-O2` worker build took 32 minutes with
 six jobs; rebuilding 1,387 of its 2,176 units with the patch took 11. A change that
 touches one unit rebuilds the terminal or speech worker in about 20 seconds.
 
-The JavaScript step no longer builds the protocol and relay packages twice, and builds
-the three independent packages at the same time.
+The JavaScript step builds the protocol and relay packages once instead of twice, and
+the three independent packages in parallel.
 
 Older figures below are `-O0` builds. The v0.20.1 CI comparison is in the
 [research notes](porffor-research.md#paseo-v0201-in-ci).
 
 ## Paseo v0.20.0
 
-Compared the published Linux x64 Porffor archive and npm `@getpaseo/cli@0.20.0`
-on Node v24.22.3. Both used isolated homes, loopback, no relay or speech, and
-the same Expo web assets. The host had a four-CPU Linux quota on a Xeon Platinum
-8573C. CLI results are median CPU time across five runs after one warm-up.
-CPU time excludes scheduler wait. Wall time varies with host load.
+Published Linux x64 Porffor archive against npm `@getpaseo/cli@0.20.0` on Node
+v24.22.3. Both used isolated homes, loopback, no relay or speech, and the same Expo
+web assets, on a four-CPU Linux quota of a Xeon Platinum 8573C. CLI results are median
+CPU time across five runs after one warm-up. CPU time excludes scheduler wait; wall
+time varies with host load.
 
 | CLI command | Node CPU | Porffor CPU | Porffor / Node |
 | --- | ---: | ---: | ---: |
@@ -121,8 +121,8 @@ CPU time excludes scheduler wait. Wall time varies with host load.
 | `terminal ls` | 275 ms | 50 ms | 0.18× |
 
 Daemon start and stop are medians of three runs. CPU totals cover live
-supervisor and worker descendants. RSS sums their resident pages and can
-count shared pages more than once. HTTP batches used serial loopback
+supervisor and worker descendants. RSS sums their resident pages, so shared
+pages can count more than once. HTTP batches used serial loopback
 requests and a 2,833,594-byte Brotli asset.
 
 | Daemon workload | Node | Porffor |
@@ -142,21 +142,21 @@ The released Porffor daemon needed a temporary `NODE_PATH` pointing at a
 relocated archive, so daemon startup and memory include different plugin work.
 [Release](https://github.com/maci0/turbopaseo/releases/tag/v0.20.0)
 
-Run the same workloads with `python3 scripts/porffor-bench.py <paseo> <web-ui-dir>`.
-Pass each executable and the same unpacked web UI directory. The harness checks
-HTTP status and Brotli bytes and reports CLI CPU and wall time, daemon startup
-and shutdown, daemon CPU and RSS, and HTTP service times.
+To rerun, pass each executable and the same unpacked web UI directory to
+`python3 scripts/porffor-bench.py <paseo> <web-ui-dir>`. It checks HTTP status and
+Brotli bytes and reports CLI CPU and wall time, daemon startup and shutdown, daemon
+CPU and RSS, and HTTP service times.
 
 ## Paseo Bun performance port
 
 Source pin `545ba17be463d6617300a1d464e9273476ccc3b5` from Paseo Bun revision 26.
 The shared changes cover conversation and workspace catalogs, Git discovery and
 selected patches, timeline and Chat Find reads, and browser workspace layout and
-navigation. The archive builds the browser UI from patched source. Bun AOT,
+navigation. The archive's browser UI is built from patched source. Bun AOT,
 Tauri packaging, and distribution version changes stay in the Bun project.
 [Paseo Bun workloads](https://github.com/maci0/paseo-bun/tree/235861f3e17502f7d082c5515403e21992aa6e75/benchmarks)
 
-Merged-source probes on Node v24.22.3. These isolate the algorithms before the
+Merged-source probes on Node v24.22.3 isolate the algorithms before the
 native archive comparison.
 
 | Workload | Legacy path | Optimized path |
@@ -173,13 +173,13 @@ patch among 10,000 Git paths opened in 111 ms wall time. The focus fixture
 compares copied membership with reused membership.
 
 For 1,000 verified daemon-execution lookups over 10,000 SQLite catalog records,
-Porffor used 16.37 s of CPU without the execution index and 110 ms with it.
-Node used 12.17 s and 67 ms. Each value is the median of three runs of the
-same query. The unindexed fixture drops only the execution index.
+Porffor used 16.37 s of CPU without the execution index and 110 ms with it;
+Node used 12.17 s and 67 ms. Values are medians of three runs of the same
+query. The unindexed fixture drops only the execution index.
 
-The end-to-end Node comparison ran stock npm Paseo and the merged checkout
-with the same new Expo export on the same host. Startup and CLI values are
-medians of three runs. Both served the same 2,860,112-byte Brotli asset.
+End to end on Node, stock npm Paseo and the merged checkout ran on the same host
+with the same new Expo export and 2,860,112-byte Brotli asset. Startup and CLI
+values are medians of three runs.
 
 | Workload | Stock Node | Merged Node |
 | --- | ---: | ---: |

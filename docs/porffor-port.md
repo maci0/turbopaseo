@@ -1,10 +1,9 @@
 # Porting Paseo to Porffor
 
-Follow Rust Anything's whole-application workflow. Record observable
-Paseo behavior, replay against the Porffor AOT build of the same pinned
-TypeScript tree, and fix the differences. Rust Anything calls these steps
-`app record`, `app replay` and `app lift`.
-[Reference implementation and workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works)
+Follow Rust Anything's whole-application [workflow](https://github.com/erkamyaman/rust-anything/tree/9dde0cbec5d146f7d902fc3a61b66f96f15b92a1#how-it-works):
+record observable Paseo behavior, replay it against the Porffor AOT build of the same
+pinned TypeScript tree, and fix the differences (its `app record`, `app replay`
+and `app lift` steps).
 
 ## Paseo v0.22.4 rebase
 
@@ -14,9 +13,9 @@ upstream commits after v0.20.1. The source patch has two layers:
 - **Porffor changes** (36 files), merged by hand onto the new code.
 - **Shared performance changes**, taken from Paseo Bun `0.22.4-bun.2` at
   `99b3d4dbbea09e858c3a67832aebf849bd9c7e87`. They cover the files the v0.20.1 patch
-  already changed, plus the helpers those now import. The Bun versions of these files
-  also contain newer optimisations, so the patch adds about 43,000 lines, up from
-  16,000. Bun AOT, desktop packaging, latency probes, and the newer file explorer and
+  already changed, plus the helpers those now import. Newer optimisations in the
+  Bun versions of these files grow the patch from 16,000 to about 43,000 added lines.
+  Bun AOT, desktop packaging, latency probes, and the newer file explorer and
   session store changes stay out.
 
 Changes the new release needed:
@@ -31,16 +30,16 @@ Changes the new release needed:
 - Seven files changed by the v0.20.1 patch no longer exist upstream, so those edits are
   gone: the old sidebar, agent list and sessions screens, with their tests.
 
-Verified under Node 26: typecheck of every package in the patch, lint and format of
-all 353 changed source files, and the unit tests beside them, compared with untouched
-v0.22.4 on the same host. The client and app tests pass. On the server, 49 of 65 files passed in the first run and
-the other 16 were rerun on both trees. No test fails here that passes upstream. The
-same four tests fail on both, one in `bootstrap.smoke`, two in `plugins/builtin` and
-one in `workspace-directory`. Four files (`plugins/compiler`, `plugins/runtime`,
-`checkout-git`, `directory-suggestions`) reached the 15-minute limit on both trees
-with every completed test passing or, in one case, passing on a longer retry. One
-protocol test that runs `tsc` exceeds its fixed 30 s limit on both trees on this
-loaded host.
+Verified under Node 26: typecheck of every package in the patch, lint and format of all
+353 changed source files, and the unit tests beside them, compared with untouched
+v0.22.4 on the same host. The client and app tests pass. On the server, 49 of 65 files
+passed in the first run and the other 16 were rerun on both trees. No test fails here
+that passes upstream. The same four tests fail on both: one in `bootstrap.smoke`, two in
+`plugins/builtin` and one in `workspace-directory`. Four files (`plugins/compiler`,
+`plugins/runtime`, `checkout-git`, `directory-suggestions`) reached the 15-minute limit
+on both trees with every completed test passing or, in one case, passing on a longer
+retry. One protocol test that runs `tsc` exceeds its fixed 30 s limit on both trees on
+this loaded host.
 
 ### Native verification
 
@@ -121,29 +120,29 @@ absolute path of `paseo-daemon`.
 Both submodules pin `ccec0727196aa4790a681349656ac01bdd51100e`.
 The Porffor and performance patches apply cleanly to that release.
 
-The port incorporates the shared performance changes from Paseo Bun revision
-27 at `fcf43fb0787ef0f3ff2a0d39d7afc39a280f021f`. The terminal frame decoder
-uses incremental buffering with the Porffor V8-compatible codec.
-[Paseo Bun revision 27](https://github.com/maci0/paseo-bun/tree/f256a32)
+The port includes the shared performance changes from
+[Paseo Bun revision 27](https://github.com/maci0/paseo-bun/tree/f256a32) at
+`fcf43fb0787ef0f3ff2a0d39d7afc39a280f021f`. The terminal frame decoder uses
+incremental buffering with the Porffor V8-compatible codec.
 
 ## Paseo v0.20.0 rebase
 
 The v0.20.0 port pinned upstream commit `9859141ab5edeee07ab516303b527d9da64e7d6a`.
-The source patch carries the Porffor changes directly against that release.
-This keeps the new upstream provider, authentication, and daemon APIs
-without carrying forward the scriptc fork's compatibility edits. The
-native registry covers all 20 upstream built-ins.
+The source patch carries the Porffor changes directly against that release,
+keeping the new upstream provider, authentication, and daemon APIs without the
+scriptc fork's compatibility edits. The native registry covers all 20 upstream
+built-ins.
 
 The patch applies to a pristine release checkout. The server and CLI
-typechecks passed, and 40 focused protocol, authentication, and terminal
-runtime tests passed. The native CLI and supervisor linked, and the CLI
-matched all eight recorded Node cases. Porffor generated C for the
-complete daemon worker. A full native daemon lifecycle run and full
-suite verification for this release remain open.
+typechecks and 40 focused protocol, authentication, and terminal runtime
+tests passed. The native CLI and supervisor linked, and the CLI matched all
+eight recorded Node cases. Porffor generated C for the complete daemon
+worker. A full native daemon lifecycle run and full suite verification for
+this release remain open.
 
 The terminal worker uses the compatible V8 binary codec on Porffor.
-Twelve codec tests passed against Node's serializer and the v0.20.0
-Node client authenticated with the real Porffor terminal worker, created
+Twelve codec tests passed against Node's serializer. The v0.20.0 Node
+client authenticated with the real Porffor terminal worker, created
 a shell, captured its output, and shut it down.
 
 Run `make porffor-parity-check` after building the installed binaries.
@@ -158,18 +157,17 @@ daemon helpers. Tests that construct their own installation or process
 fixture still use that fixture. Run the same upstream suite without
 `PASEO_TEST_CLI` for the Node baseline.
 
-On Linux, the build links a Porffor speech worker and packages the
-Sherpa C API and ONNX Runtime beside it. The daemon launches that executable
-and reuses Paseo's existing speech worker messages. Run
-`make porffor-speech-check` after the worker build to create a real Silero
+On Linux, the build links a Porffor speech worker and packages the Sherpa C
+API and ONNX Runtime beside it. The daemon launches that executable and
+reuses Paseo's existing speech worker messages. Run `make
+porffor-speech-check` after the worker build to create a real Silero
 session, send PCM over IPC, close the session, and check worker shutdown.
-Set `PORFFOR_SPEECH_MODELS` to the installed models directory to
-synthesize speech with Piper Alba and transcribe the resulting PCM with
-Whisper Tiny English. The VAD lifecycle and this round trip passed with
-both the test process and the staged Linux speech worker running as native
-executables. This check also caught a Porffor filesystem bug where
-`mkdtemp` returned NUL bytes in place of the directory it created. The
-compiler patch returns the actual path.
+Set `PORFFOR_SPEECH_MODELS` to the installed models directory to synthesize
+speech with Piper Alba and transcribe the PCM with Whisper Tiny English. The
+VAD lifecycle and this round trip passed with both the test process and the
+staged Linux speech worker running as native executables. This check also
+caught Porffor's `mkdtemp` returning NUL bytes in place of the directory it
+created. The compiler patch returns the actual path.
 
 The Linux archive uses the Web UI from the checksum-pinned upstream
 v0.20.0 server release. `make porffor-web-ui` extracts those browser assets
@@ -185,9 +183,8 @@ database layer also passed a real migration, write, close, and reopen.
 ## Record and replay
 
 Use the same Paseo commit and dependency lockfile for the Node baseline and
-the Porffor build. See the [build instructions](../README.md#porffor-port) for
-the pinned compiler and compatibility patches. Record using the built Node
-CLI. Replay using the Porffor binary itself.
+the Porffor build ([build instructions](../README.md#porffor-port)). Record with the
+built Node CLI and replay with the Porffor binary itself.
 
 ```sh
 set -e
@@ -200,11 +197,11 @@ python3 scripts/porffor-replay.py record "$recording" work/paseo/packages/cli/bi
 python3 scripts/porffor-replay.py replay "$recording" builds/porffor/paseo
 ```
 
-Each run starts with an empty temporary home. The replay compares exit status,
-stdout and stderr bytes, and the presence and contents of `config.json` after
-each case. It normalizes the temporary home path and leaves other output intact.
-Record again only when the pinned baseline changes, and review differences in
-the baseline before accepting them. Replay returns a failing exit status when
+Each run starts with an empty temporary home. The replay compares exit
+status, stdout and stderr bytes, and the presence and contents of
+`config.json` after each case. Only the temporary home path is normalized.
+Record again only when the pinned baseline changes, and review baseline
+differences before accepting them. Replay returns a failing exit status when
 any case differs.
 
 ## v0.15.4 evidence and completion
@@ -221,8 +218,8 @@ any case differs.
 Extend the recordings as native components become usable. Record the CLI
 results, protocol responses and persisted state from isolated daemon sessions.
 Use local fixtures for external side effects and capture what they receive.
-Keep cases for both successful operations and intentional errors, and link
-each covered behavior to its recorded case or upstream test.
+Cover both successful operations and intentional errors, and link each covered
+behavior to its recorded case or upstream test.
 
 The completion gate is a clean replay, the full pinned Paseo suite, and
 end-to-end tests that exercise the shipped native CLI and daemon. Run the
@@ -231,11 +228,12 @@ same CLI and daemon scenarios with the Porffor artifacts and verify that the
 test processes use those artifacts. For a focused native check, run
 `python3 scripts/porffor-daemon-check.py /path/to/installed/paseo`. It uses
 an isolated home and checks daemon readiness, status, agent and provider
-listing, and shutdown. Add `--terminal-restart` to exercise a real shell
-and verify its output is retained during a daemon worker restart. The native gate also requires zero
-runtime fallbacks to Node or scriptc and zero stubs. The default-built CLI
-matched the eight initial recordings. Changing one recorded result made the
-replay exit with status 1. The full suite has yet to pass with Porffor.
+listing, and shutdown. `--terminal-restart` also verifies that a real shell's
+output is retained during a daemon worker restart. The native gate also
+requires zero runtime fallbacks to Node or scriptc and zero stubs. The
+default-built CLI matched the eight initial recordings, and changing one
+recorded result made the replay exit with status 1. The full suite has yet to
+pass with Porffor.
 
 The initial Node CLI unit run on the pinned tree reported 358 passes, 18
 failures and one skip. The command classification and endpoint description
@@ -249,8 +247,8 @@ The first native worker build was killed at the environment's 16 GiB memory
 limit while compiling C. The validator generator now emits batches of 24
 validators, retaining the existing export names and dispatch table. In the
 CLI C output, the largest validator unit fell from roughly 70 MiB to
-16 MiB. This measures translation-unit size. It does not establish the peak
-memory or runtime behavior of the finished worker.
+16 MiB. This is translation-unit size, not the finished worker's peak memory
+or runtime behavior.
 
 The sibling worker launch follows the process and asset layout used by
 [paseo-bun](https://github.com/maci0/paseo-bun/blob/main/docs/bun.md).
@@ -283,7 +281,7 @@ proxy behavior remains part of the parity gate.
 
 The network patch removes the computed Undici load. On Porffor, the
 runtime fetch hook uses Paseo's existing CONNECT proxy agent and bypass
-rules. On Node, Paseo continues to configure the Undici dispatcher. A
+rules; on Node, Paseo still configures the Undici dispatcher. A
 native probe passed a real loopback fetch and observed the expected CONNECT
 request at a local proxy. All 22 Paseo network tests passed under Node, and
 the daemon typecheck passed. A full worker rebuild is needed to verify the
@@ -309,12 +307,11 @@ boundaries. Its next distribution checks cover assets outside the source
 checkout, detached terminal continuity, and the absence of Node or Bun on
 the runtime path.
 
-The next worker surfaced two Porffor runtime faults during initialization.
-A native crash trace found the collector reading a closure environment
-past the allocation bounds. A separate trace found `RegExp.source`
-reading and escaping UTF-16 patterns as bytes before LinkifyIt recombined
-them. The port now carries a closure scanner bounds guard and a Unicode
-regex source fix. The standalone native LinkifyIt reproducer and a
+The next worker hit two Porffor runtime faults during initialization. Traces
+found the collector reading a closure environment past the allocation bounds,
+and `RegExp.source` reading and escaping UTF-16 patterns as bytes before
+LinkifyIt recombined them. The port now carries a closure scanner bounds guard
+and a Unicode regex source fix. The standalone native LinkifyIt reproducer and a
 Unicode regex round trip passed with regenerated builtins. The full worker
 with both changes and the native terminal launcher still needs a complete
 startup run.
@@ -345,13 +342,12 @@ initialized agent storage, registered the MCP route, and bound the main
 HTTP socket. A TypeError during the post-listen initialization still
 prevents the supervisor from reporting readiness.
 
-The post-listen exception came from `monitorEventLoopDelay` while Paseo
-initialized WebSocket runtime metrics. Porffor's `node:perf_hooks` did
-not export that function. The compiler patch adds an unreferenced timer
-and a bounded delay histogram. The native probe
-`make porffor-event-loop-delay-check` captured a deliberate stall and
-verified that disabling and resetting the monitor work. Full daemon
-readiness still needs verification with the rebuilt runtime.
+The post-listen exception arose while Paseo initialized WebSocket runtime
+metrics: Porffor's `node:perf_hooks` did not export `monitorEventLoopDelay`.
+The compiler patch adds an unreferenced timer and a bounded delay histogram.
+The native probe `make porffor-event-loop-delay-check` captured a deliberate
+stall and verified that disabling and resetting the monitor work. Full
+daemon readiness still needs verification with the rebuilt runtime.
 
 A diagnostic relink with the metrics initialization bypassed loaded all
 13 bundled plugins and served CLI status, agent listing, and provider
@@ -359,11 +355,11 @@ listing. A later metrics callback surfaced a missing `process.uptime()`.
 The port now exposes elapsed time using the monotonic clock. The timed
 native smoke check verifies both uptime and the stall histogram.
 
-The installed lifecycle check also showed that POSIX `SIGTERM` killed
-the supervisor directly because Porffor did not dispatch process signal
-events. The runtime patch queues libuv signal events for JavaScript
-dispatch. A focused native probe confirmed SIGTERM delivery, removal of
-a once listener, and natural exit when only a signal listener remains.
+The installed lifecycle check also showed POSIX `SIGTERM` killing the
+supervisor directly, because Porffor did not dispatch process signal events.
+The runtime patch queues libuv signal events for JavaScript. A focused
+native probe confirmed SIGTERM delivery, removal of a once listener, and
+natural exit when only a signal listener remains.
 
 The pinned workspace's Node `npm test` run hit its 15-minute limit in
 the server unit suite. Before that limit it reported missing Expo
@@ -382,8 +378,7 @@ extended installed check with Node, Bun, and scriptc absent from
 `PATH`. The Linux x64 candidate archive made from that set passed
 its checksum and contents checks.
 
-The extended installed check also passed with Node, Bun, and scriptc
-absent from `PATH`. The upstream CLI lifecycle harness now takes
+The upstream CLI lifecycle harness now takes
 `PASEO_TEST_CLI` as an absolute path to the native CLI. For example,
 from `work/paseo/packages/cli` run:
 
@@ -398,7 +393,7 @@ authenticated local status case reached its 60-second test timeout
 while the native worker build was running.
 
 The focused bcrypt probe found that Porffor's numeric-salt overload
-throws. Paseo now generates the salt explicitly and preserves its
+throws. Paseo now generates the salt explicitly, keeping its
 existing cost of 12. All 13 Node authentication tests passed with this
 change. The native probe verified a Node-generated low-cost hash, and
 the native cost-12 hash exceeded 35 seconds. Password authentication

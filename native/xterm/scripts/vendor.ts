@@ -4,8 +4,8 @@
 // usage: bun native/xterm/scripts/vendor.ts <xterm.js clone> [--check]
 //
 // The clone must contain both pinned commits (a full or blob-filtered clone of
-// https://github.com/xtermjs/xterm.js). git and patch are run as subprocesses: there is no
-// in-process API for reading objects out of a git repository or applying a unified diff.
+// https://github.com/xtermjs/xterm.js). git and patch run as subprocesses: no in-process API
+// reads git objects or applies a unified diff.
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 

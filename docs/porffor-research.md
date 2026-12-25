@@ -16,8 +16,9 @@ from. The experiments that follow from this are in the
 | Self-description | "alpha and still has a lot to do" | [porffor.dev](https://porffor.dev/) (undated) |
 | Contributions | AI use must be disclosed, and PR descriptions and comments must not be LLM generated | `AI_POLICY.md` in the repository |
 
-A single maintainer and an alpha label mean we still need an exact pin and our patches. Search results that describe Porffor as a Wasm-first compiler without
-closures or GC predate the July 2026 rewrite.
+With a single maintainer and an alpha label, we still need an exact pin and our patches.
+Search results that describe Porffor as a Wasm-first compiler without closures or GC
+predate the July 2026 rewrite.
 
 ## How it compiles
 
@@ -43,9 +44,9 @@ JavaScript or TypeScript goes to Porffor's own IR, then to C, then through clang
 Build flags that matter here ([docs](https://porffor.dev/docs), undated, and
 source): `-O0` to `-O3`, `-s` (strip), `-d` (debug), `--march=native`,
 `--no-flto`, `-j=N`, `--compiler=`, `--musl` (static x64 Linux through Zig),
-`--compress-data`, `--safe`, `--pgo`. `--pgo` builds, trains by sending HTTP
-requests to the program, then rebuilds. `--pgo-gen` and `--pgo-use` run those two
-builds separately. The docs call PGO experimental.
+`--compress-data`, `--safe`, `--pgo`. `--pgo`, which the docs call experimental, builds,
+trains by sending HTTP requests to the program, then rebuilds; `--pgo-gen` and
+`--pgo-use` run those two builds separately.
 
 Cross-compiling means emitting C with `porf c` and building it with `zig cc`.
 Windows is supported only through WSL.
@@ -123,7 +124,7 @@ loses where much of it runs.
 
 Porffor's own `bench/` programs, compiled with the patched pin and clang; median
 CPU of three runs. The host was shared, at a load average near 170, so use the
-ratios and not the absolute times.
+ratios, not the absolute times.
 
 | Program | `-O0` | `-O2` | `-O3` | Node 26 | Size `-O0` / `-O2` |
 | --- | ---: | ---: | ---: | ---: | ---: |

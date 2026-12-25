@@ -1,9 +1,8 @@
 # xterm for the native daemon
 
-The native terminal worker and daemon compile xterm.js from its TypeScript sources,
-because one of the npm packages' webpack bundles crashed during native
-initialisation. `make porffor-xterm` compiles these files to JavaScript, and the
-Makefile aliases `@xterm/headless`, `@xterm/addon-serialize` and
+The native terminal worker and daemon use xterm.js built from its TypeScript sources,
+because one npm package's webpack bundle crashed during native initialisation.
+`make porffor-xterm` compiles these files to JavaScript, and the Makefile aliases `@xterm/headless`, `@xterm/addon-serialize` and
 `@xterm/addon-unicode-graphemes` to the result.
 
 ## Layout
@@ -38,11 +37,10 @@ radix and a `transparent` keyword, none on the path the addon takes.
 
 ## Limits
 
-- `terminal.options.x = value` (a property write on the options object) stores the value without
-  validation, change event or the constructor-only check. Use `terminal.options = { x: value }`.
-  Nothing in Paseo writes options.
-- An addon disposed directly (`addon.dispose()`) stays registered and is disposed again when the
-  terminal is disposed. Paseo never disposes addons directly.
+- `terminal.options.x = value` stores the value without validation, change event or the
+  constructor-only check. Use `terminal.options = { x: value }`. Nothing in Paseo writes options.
+- An addon disposed directly (`addon.dispose()`) stays registered and is disposed again with the
+  terminal. Paseo never disposes addons directly.
 - `SerializeAddon.serializeAsHTML({ onlySelection: true })` throws a `TypeError`, as it does
   under Node for a headless terminal.
 - Not compiled or tested natively: anything outside Paseo's use, in particular `registerMarker`,

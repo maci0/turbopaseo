@@ -9,9 +9,8 @@ facts to write from, not text to paste. The code and reproductions were written 
 Claude Code, which has to be disclosed.
 
 Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
-`fs-watch` is stacked on `process-signals`. Each
-reproduction in `.scratch/porf-up/repro/` was compiled and run on untouched `728a70c`
-and on the branch.
+`fs-watch` is stacked on `process-signals`. Each reproduction in
+`.scratch/porf-up/repro/` was compiled and run on untouched `728a70c` and on the branch.
 
 | Branch | Reproduction | Node | `728a70c` | Branch |
 | --- | --- | --- | --- | --- |
@@ -79,8 +78,8 @@ async function forward(p: Promise<string[]>): Promise<string[]> { return p; }
 console.log((await forward(Promise.resolve(['ok'])))[0]);
 ```
 
-- Without the return annotation it works. With `Promise<string>` it also works; the
-  array type is what triggers it.
+- The array type triggers it: it works without the return annotation and with
+  `Promise<string>`.
 - Cause: the annotation, unwrapped from `Promise<T>`, is applied to the returned value,
   which may itself be a promise.
 - Fix: ignore the annotation on async functions.

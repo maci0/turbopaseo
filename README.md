@@ -4,10 +4,10 @@
 
 A native [Paseo](https://github.com/getpaseo/paseo) v0.22.4 port using Porffor.
 
-Both submodules pin the same upstream release. Builds apply
-`patches/porffor-paseo/` to `work/paseo/` and use the compiler fixes in
-`patches/porffor/`. Native binaries go to `builds/`, candidate archives to
-`dist/`. Daemon and suite verification remain open.
+Both submodules pin the same upstream release. Builds apply `patches/porffor-paseo/` to
+`work/paseo/` and the compiler fixes in `patches/porffor/`. Native binaries go to
+`builds/` (Paseo's to `builds/porffor/`), candidate archives to `dist/`. Daemon and suite
+verification remain open.
 
 ## Install
 
@@ -19,10 +19,10 @@ tp install
 paseo --version
 ```
 
-`tp` downloads the latest release and verifies each file against its `.sha256` asset. It installs under
-`~/.local` (override with `TP_PREFIX`), placing the release in
-`opt/turbopaseo/paseo-<version>-porffor-<host>/` and linking `bin/paseo`.
-[Releases](https://github.com/maci0/turbopaseo/releases)
+`tp` downloads the latest [release](https://github.com/maci0/turbopaseo/releases) and
+verifies each file against its `.sha256` asset. Under `~/.local` (override with
+`TP_PREFIX`), it places the release in `opt/turbopaseo/paseo-<version>-porffor-<host>/`
+and links `bin/paseo`.
 
 ```
 tp status        # installed release and link target
@@ -32,7 +32,7 @@ tp install dist/paseo-0.22.4-porffor-linux-x64.tar.gz   # a local build
 tp remove        # delete the release and the paseo link; ~/.paseo and tp stay
 ```
 
-`tp` refuses to replace a `bin/paseo` that is not its own symlink, such as an npm-installed Paseo. A running daemon keeps the old binary until `paseo daemon restart`. The native daemon uses `~/.paseo` and port 6767 like Node Paseo, so stop a Node daemon first or pass `--home` to another directory. Tested against a local stand-in for the GitHub releases API (download through a redirect, checksum mismatch, install, update, self-update, remove); a package installed this way runs `daemon config set`, `daemon start`, `status`, `ls`, `provider ls` and `daemon stop` with the repo hidden.
+`tp` refuses to replace a `bin/paseo` that is not its own symlink, such as an npm-installed Paseo. A running daemon keeps the old binary until `paseo daemon restart`. The native daemon uses `~/.paseo` and port 6767 like Node Paseo, so stop a Node daemon first or pass `--home` to another directory. Tested against a local stand-in for the GitHub releases API: download through a redirect, checksum mismatch, install, update, self-update and remove. A package installed this way runs `daemon config set`, `daemon start`, `status`, `ls`, `provider ls` and `daemon stop` with the repo hidden.
 
 ## Porffor port
 
@@ -54,12 +54,11 @@ another compiler. `make porffor-latest` moves the pin to Porffor's latest releas
 runs the native smoke checks; a [scheduled workflow](.github/workflows/porffor-latest.yml)
 does the same daily.
 
-Binaries go to `builds/porffor/`. `PORFFOR_OPT` sets the C optimisation flags and
-`PORFFOR_JOBS` the number of parallel C compilers (default 4).
+`PORFFOR_OPT` sets the C optimisation flags and `PORFFOR_JOBS` the number of parallel C
+compilers (default 4).
 
 `make dist` packs the binaries with the assets they load from their own directory.
-Release CI verifies the installed archive before publishing.
-[Release workflow](docs/releases.md)
+[Release CI](docs/releases.md) verifies the installed archive before publishing.
 
 ## Status
 
@@ -68,9 +67,9 @@ with its built-in plugins, and keeps terminals across a daemon restart. On one m
 started the daemon in 0.8 s (Node: 3.2 s) with about half the memory.
 [Benchmarks](docs/performance.md)
 
-Claude and OpenCode agents, relay, speech and the browser app work natively. External
-plugins are not supported: only the built-in ones run. Only Linux x64
-is built, and the release workflow passes on Ubuntu 24.04.
+Claude and OpenCode agents, relay, speech and the browser app work natively. Only
+built-in plugins run; external ones are not supported. Only Linux x64 is built, and the
+release workflow passes on Ubuntu 24.04.
 
 [Porffor verification and methodology](docs/porffor-port.md) ·
 [Research](docs/porffor-research.md) ·

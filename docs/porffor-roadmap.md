@@ -12,8 +12,8 @@ Rules for every experiment:
 - A result counts only if the binaries under test pass `make porffor-parity-check`.
 - Record the outcome in [performance](performance.md) or the
   [port log](porffor-port.md), including negative results.
-- Use a separate `HOME` or run builds one at a time: concurrent builds of one entry
-  share a cache directory.
+- Build with separate `HOME`s or one at a time: concurrent builds of one entry share a
+  cache directory.
 
 ## Done on 2026-12-24
 
@@ -73,9 +73,8 @@ build, so a smaller gain is not worth it.
 
 ## E6: more binary size
 
-`-O2 -s` already took the five executables from 483 to 144 MB. Next, try `-Oz` for units
-that never run hot, such as the protocol validators, and find out why the largest units are
-linked; [#506](https://github.com/CanadaHonk/porffor/issues/506) reports unused runtime
+Next, try `-Oz` for units that never run hot, such as the protocol validators, and find
+out why the largest units are linked; [#506](https://github.com/CanadaHonk/porffor/issues/506) reports unused runtime
 modules being kept.
 
 **Adopt** any step that costs under 3% CPU.
@@ -83,7 +82,7 @@ modules being kept.
 ## E7: external plugins
 
 Agents and relay passed on 2026-12-24 ([port log](porffor-port.md#native-verification)).
-External plugins are compiled and evaluated at run time, which Porffor cannot do, so
+Paseo compiles and evaluates external plugins at run time, which Porffor cannot do, so
 installing one reports that it is unsupported.
 
 **Question.** Is a sidecar JavaScript runtime for plugin processes worth its size?
