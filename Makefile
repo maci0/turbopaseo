@@ -17,8 +17,12 @@ PORFFOR_KEY := $(shell cat "$(ROOT)/porffor-revision" "$(PATCH_DIR)"/porffor/*.p
 PORFFOR_DIR ?= $(ROOT)/.scratch/porffor/$(PORFFOR_KEY)
 PORF ?= $(NODE) --max-old-space-size=8192 --experimental-import-text $(PORFFOR_DIR)/runtime/index.js
 PORFFOR_JOBS ?= 4
-PORFFOR_OPT ?= -O2 -s -j=$(PORFFOR_JOBS) --compress-data
-PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT)
+# CLI and helper workers use uncompressed -Oz for small binaries and demand-paged startup.
+PORFFOR_OPT ?= -Oz -s -j=$(PORFFOR_JOBS)
+# Supervisor uses uncompressed -Os to keep startup runtime init fast without LZ4 overhead.
+PORFFOR_SUPERVISOR_OPT ?= -Os -s -j=$(PORFFOR_JOBS)
+# Main worker keeps -O2 on hot units and compressed static data (direct-MEM LZ4 + cold-unit -Oz in patch 21).
+PORFFOR_WORKER_OPT ?= -O2 -s -j=$(PORFFOR_JOBS) --compress-data
 NPM ?= npm
 NODE ?= node
 
@@ -175,7 +179,7 @@ porffor-cli: porffor-build
 
 porffor-supervisor: porffor-build
 	mkdir -p "$(BUILD_DIR)/porffor"
-	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) packages/server/scripts/supervisor-entrypoint.ts -o "$(BUILD_DIR)/porffor/paseo-daemon"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_SUPERVISOR_OPT) packages/server/scripts/supervisor-entrypoint.ts -o "$(BUILD_DIR)/porffor/paseo-daemon"
 
 # Exercise the real CLI entry point through Porffor's module resolver and
 # code generator. The Paseo workspace dependencies must already be installed.
@@ -226,7 +230,7 @@ porffor-event-loop-delay-check: porffor-compiler
 	"$(BUILD_DIR)/porffor/event-loop-delay-smoke"
 
 porffor-terminal-worker: porffor-build porffor-xterm $(BUILD_DIR)/porffor/$(PORFFOR_PTY_LIB)
-	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/terminal/terminal-worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-terminal-worker"
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/terminal/terminal-worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-terminal-worker"
 	cp -R "$(PASEO)/packages/server/src/terminal/shell-integration" "$(BUILD_DIR)/porffor/"
 
 porffor-terminal-check: porffor-terminal-worker
@@ -261,7 +265,7 @@ porffor-speech-worker: porffor-build $(SHERPA_HEADER)
 	$(CXX) -std=c++17 -O2 -fPIC -shared -pthread -I"$(SHERPA_INCLUDE)" "$(ROOT)/native/sherpa/sherpa_shim.cc" \
 	  -L"$(SHERPA_PLATFORM_PKG)" -Wl,-rpath,'$$ORIGIN' -lsherpa-onnx-c-api -o "$(BUILD_DIR)/porffor/libpaseo-sherpa.so"
 	cp "$(SHERPA_PLATFORM_PKG)/libsherpa-onnx-c-api.so" "$(SHERPA_PLATFORM_PKG)/libonnxruntime.so" "$(BUILD_DIR)/porffor/"
-	cd "$(PASEO)" && $(PORF) native $(PORFFOR_WORKER_OPT) \
+	cd "$(PASEO)" && $(PORF) native $(PORFFOR_OPT) \
 	  "--alias:./sherpa-onnx-node-loader.js=$(ROOT)/native/sherpa/porffor.ts" \
 	  packages/server/src/server/speech/providers/local/worker-process.ts -o "$(BUILD_DIR)/porffor/paseo-speech-worker"
 	mkdir -p "$(BUILD_DIR)/porffor/assets"
@@ -278,7 +282,7 @@ porffor-worker: porffor-build porffor-terminal-worker $(PORFFOR_SPEECH_TARGET)
 
 porffor-worker-c: porffor-build porffor-xterm
 	mkdir -p "$(BUILD_DIR)/porffor"
-	cd "$(PASEO)" && $(PORF) c $(PORFFOR_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
+	cd "$(PASEO)" && $(PORF) c $(PORFFOR_WORKER_OPT) $(PORFFOR_TERMINAL_ALIASES) packages/server/src/server/daemon-worker.ts -o "$(BUILD_DIR)/porffor/paseo-worker.c"
 
 # The Node test harness can drive the candidate without standing in for its daemon.
 PORFFOR_TEST_CLI ?= $(BUILD_DIR)/porffor/paseo

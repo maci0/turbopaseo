@@ -1,0 +1,102 @@
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index bbf8736..dce177d 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -6786,10 +6786,18 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
+ };
+ 
+ // each module's top level becomes an init function in its unit, unitless statements stay in #main
++const isNoopModuleInit = group => group.every(x => x.type === 'VariableDeclaration' && x.kind === 'var' &&
++  x.declarations.every(d => d.id.type === 'Identifier' && d.init == null && !d.id._boxed && !d.id._tdzCheck && !d.id._withs));
++
+ const generateModules = (scope, body) => {
+   let unit = null, group = [];
+   const flush = () => {
+     if (group.length === 0) return;
++    if (isNoopModuleInit(group)) {
++      for (const x of group) genStmt(scope, x);
++      group = [];
++      return;
++    }
+     const [ func ] = generateFunc(scope, {
+       type: 'Program', id: { name: `#mod_${unit}` }, _module: true, _unit: unit, strict: scope.strict,
+       _capturedVars: scope.ast._capturedVars, _capturedThis: scope.ast._capturedThis, _variables: scope.ast._variables,
+diff --git a/compiler/index.js b/compiler/index.js
+index 3f48912..40516fc 100644
+--- a/compiler/index.js
++++ b/compiler/index.js
+@@ -206,8 +206,11 @@ export default (code, module = Prefs.module, opts = {}) => {
+         const entry = globalThis.file[0] === '/' ? globalThis.file : process.cwd() + '/' + globalThis.file;
+         const buildDir = `${process.env.HOME}/.cache/porffor/build/${hashId(entry)}`;
+         fs.mkdirSync(buildDir, { recursive: true });
+-        // polyfill units (Temporal, its tz data, Intl) are rarely hot: size over speed
+-        const job = 'case "$0" in *.cpp) exec ' + cxx + ' "$0" -o "${0%.cpp}.o";; */porf_temporal.c|*/porf_tz.c|*/porf_intl.c) exec ' + cc + ' -Oz "$0" -o "${0%.c}.o";; *) exec ' + cc + ' "$0" -o "${0%.c}.o";; esac';
++        // polyfill and large cold third-party/AOT units: optimize for size over speed
++        const coldOz = String(Prefs.O ?? 3) === '0'
++          ? '*/porf_temporal.c|*/porf_tz.c|*/porf_intl.c'
++          : '*/porf_temporal.c|*/porf_tz.c|*/porf_intl.c|*ws-outbound*|*claude-agent-sdk*|*packages_highlight_dist_*|*lezer*|*codemirror*|*modelcontextprotocol*|*agentclientprotocol*|*node_modules_zod_*|*node_modules_ajv*|*node_modules_openai_*|*node_modules_parse5*';
++        const job = 'case "$0" in *.cpp) exec ' + cxx + ' "$0" -o "${0%.cpp}.o";; ' + coldOz + ') exec ' + cc + ' -Oz "$0" -o "${0%.c}.o";; *) exec ' + cc + ' "$0" -o "${0%.c}.o";; esac';
+         const stampFile = `${buildDir}/flags`;
+         let stale = !fs.existsSync(stampFile) || fs.readFileSync(stampFile, 'utf8') !== job;
+         const changed = [], objects = [];
+diff --git a/compiler/modules.js b/compiler/modules.js
+index 2ae3fd1..ca491e9 100644
+--- a/compiler/modules.js
++++ b/compiler/modules.js
+@@ -1873,7 +1873,7 @@ export default (entrySource, entryFile, opts = {}) => {
+       stmts.push(x);
+     }
+ 
+-    // state: 0 not evaluated, 1 evaluating, 2 threw, 3 evaluated
++    // state: undefined not evaluated, 1 evaluating, 2 threw, 3 evaluated
+     const state = ident(`#state#m${mod.id}`), error = ident(`#error#m${mod.id}`);
+     const bin = (operator, left, right) => ({ type: 'BinaryExpression', operator, left, right });
+     const isAsync = lazyAsync(mod);
+@@ -1881,7 +1881,7 @@ export default (entrySource, entryFile, opts = {}) => {
+     const run = mod.linkError ? [ throwNew('SyntaxError', mod.linkError) ] : [ ...evalDeps, ...stmts, assign(state, literal(3)) ];
+     const evalFn = { type: 'FunctionDeclaration', id: ident(`#eval#m${mod.id}`), params: [], async: isAsync, generator: false, expression: false, body: { type: 'BlockStatement', body: [
+       { type: 'IfStatement', test: bin('===', state, literal(2)), consequent: { type: 'ThrowStatement', argument: error }, alternate: null },
+-      { type: 'IfStatement', test: bin('!==', state, literal(0)), consequent: { type: 'ReturnStatement', argument: null }, alternate: null },
++      { type: 'IfStatement', test: state, consequent: { type: 'ReturnStatement', argument: null }, alternate: null },
+       assign(state, literal(1)),
+       { type: 'TryStatement', block: { type: 'BlockStatement', body: run }, handler: { type: 'CatchClause', param: ident('#e'), body: { type: 'BlockStatement', body: [
+         assign(state, literal(2)), assign(error, ident('#e')), { type: 'ThrowStatement', argument: ident('#e') }
+@@ -1895,8 +1895,7 @@ export default (entrySource, entryFile, opts = {}) => {
+     ] } };
+ 
+     return [
+-      { type: 'VariableDeclaration', kind: 'var', declarations: [ ...names, error.name ].map(x => ({ type: 'VariableDeclarator', id: ident(x), init: null })) },
+-      varDecl('var', state.name, literal(0)),
++      { type: 'VariableDeclaration', kind: 'var', declarations: [ ...names, error.name, state.name ].map(x => ({ type: 'VariableDeclarator', id: ident(x), init: null })) },
+       ...consts, ...hoisted, evalFn, ...(deferFn ? [ deferFn ] : [])
+     ];
+   };
+diff --git a/compiler/render.js b/compiler/render.js
+index a3ea18e..595bed7 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -196,7 +196,8 @@ const LZ4_DECODE = `static void porf_lz4_decode(const u8* src, u32 slen, u8* dst
+     len = (token & 15) + 4;
+     if (len == 19) { u32 b; do { b = *src++; len += b; } while (b == 255); }
+     const u8* m = dst - off;
+-    while (len--) *dst++ = *m++;
++    if (off >= len) { memcpy(dst, m, len); dst += len; }
++    else while (len--) *dst++ = *m++;
+   }
+ }
+ 
+@@ -1542,10 +1543,12 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+         `    if (fd < 0 || mmap(MEM + mem, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, off + at) == MAP_FAILED) memcpy(MEM + mem, porf_data + at, len);\n` +
+         `  }\n  if (fd >= 0) close(fd);\n}\n\n`;
+     } else if (prefs.compressData && blobLen > 0) {
+-      // the runs compress, then decode aside and spread out, never touching the zeros between them
++      // the runs compress; a single run decodes straight into MEM without a scratch mmap/memcpy
+       const compressed = lz4Compress(blob);
+       if (compressed.len < blobLen) {
+-        init = LZ4_DECODE + runsTable + `static void porf_data_init(void) {\n  u8* const runs = mmap(NULL, ${blobLen}u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);\n  porf_lz4_decode(porf_data, ${compressed.len}u, runs);\n  const u8* src = runs;\n${scatter}  munmap(runs, ${blobLen}u);\n}\n\n`;
++        init = runs.length === 1
++          ? LZ4_DECODE + `static void porf_data_init(void) {\n  porf_lz4_decode(porf_data, ${compressed.len}u, MEM + ${imageBase + runs[0][0]}u);\n}\n\n`
++          : LZ4_DECODE + runsTable + `static void porf_data_init(void) {\n  u8* const runs = mmap(NULL, ${blobLen}u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);\n  porf_lz4_decode(porf_data, ${compressed.len}u, runs);\n  const u8* src = runs;\n${scatter}  munmap(runs, ${blobLen}u);\n}\n\n`;
+         blob = compressed.out;
+         blobLen = compressed.len;
+       }

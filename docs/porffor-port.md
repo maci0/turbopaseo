@@ -5,7 +5,7 @@ record observable Paseo behavior, replay it against the Porffor AOT build of the
 pinned TypeScript tree, and fix the differences (its `app record`, `app replay`
 and `app lift` steps).
 
-## v0.22.4-5 and v0.22.4-6 performance updates
+## v0.22.4-5–v0.22.4-7 performance updates
 
 2026-12-25. `v0.22.4-5` (Porffor patches `15`–`18`, `--compress-data`, and Paseo
 `f5a8be239`) vs `v0.22.4-3` and Node `v24.22.3` (alternating benchmarks):
@@ -41,6 +41,47 @@ the 10 s `ETIMEDOUT` fallback.
   `2,533 → 373 µs`, 6.8× faster and 1.19× faster than Node 24, plus 3 parity fixes) and
   `sendmsg` scatter-gather coalescing for `>= 16 KB` chunked HTTP writes (`20`: `-46.4%`
   write syscalls).
+
+Verified `v0.22.4-6` vs `v0.22.4-3` and Node `v24.22.3` (alternating p50):
+
+- Daemon cold start returned to `1,570 ms` (vs `1,714 ms` `v0.22.4-3`, `6,799 ms` Node;
+  0 recursive `paseo-worker -e` / `ETIMEDOUT` warnings), with end RSS `225 MB` vs `605 MB`
+  Node (`218` vs `448 MB` PSS).
+- CLI `--version` `28.0 ms` (`4.0×` Node's `112.6 ms`), `checkoutStatus` `11.98 ms`
+  (`1.90×` `v0.22.4-3`, `2.88×` Node), `checkoutDiff` `188.6 ms` (`3.55×` `v0.22.4-3`,
+  `2.92×` Node), 2.52 MB Brotli `4.75 ms` / `160 ms` CPU per 100 req (`14.9×` less CPU than
+  Node's `2,380 ms`), and WS `getDaemonStatus` burst (`c=16`) `1,470 rps` / `21.0 ms` p95
+  (`3.20×` Node).
+- Passed isolated install checks (8/8 CLI replay, daemon/builtins/terminal-restart checks,
+  100/100 `10×10` CLI bursts, 600/600 TCP+Unix WS bursts) and headless Chrome/Playwright
+  web UI parity against Node (`GET /` 200, 0 page/console/HTTP errors, persistent `/ws`,
+  live workspace terminal prompt).
+
+`v0.22.4-7` adds:
+
+- **Build flags & Porffor patch `21`** (`Makefile`,
+  `patches/porffor/21-compiler-cold-unit-size-and-lazy-init.patch`): uncompressed `-Oz` for
+  CLI and helper workers (`paseo`, `paseo-terminal-worker`, `paseo-speech-worker`, `tp`),
+  uncompressed `-Os` for `paseo-daemon`, and `-O2 --compress-data` for `paseo-worker` with
+  patch `21` (cold-unit `-Oz`, single-run direct-into-`MEM` LZ4 decode cutting
+  `porf_data_init()` `43.4 → 23.3 ms` and `-50%` minor faults, and eliding `-631` CLI /
+  `-825` worker declaration-only `#mod_*` stubs). Total size across all 5 native binaries
+  fell `141.75 → 131.93 MB` (`-9.82 MB`, `-6.9%`), and CLI `--version` reached `13.84 ms`
+  median (`n=10`, `4.0×` `v0.22.4-3`, `8.1×` Node).
+- **Daemon boot overlap & `checkoutDiff` pipeline (`744d20b2f`)**: overlap background
+  terminal-worker launch with daemon assembly, HTTP listen, and parallelized 21-plugin
+  loading (deterministic publish order); bundle `checkoutDiff` tracked git queries into
+  `--raw --numstat --no-abbrev -z --patch` with overlapped untracked/index work (`7 → 4`
+  git spawns), concurrent worktree highlight preloading, and a bounded parser-keyed LRU
+  highlight cache (`256` entries / `2M` chars). On Node `v24.22.3`: daemon boot fell
+  `2,867.3 → 2,049.0 ms` (`createPaseoDaemon` `648.1 → 207.0 ms`), and `checkoutDiff` fell
+  `144.5 → 48.2 ms` p50 (`3.00×` faster, byte-for-byte identical JSON).
+- **Lazy-loaded daemon boot modules (`b2a4ba8d2`)**: defer `@getpaseo/highlight` (`69 → 0`),
+  `@getpaseo/client` (`52 → 0`), `@modelcontextprotocol/*` (`97 → 0`), and
+  `@agentclientprotocol/sdk` (`12 → 0`) behind cached static-specifier dynamic imports. On
+  Node `v24.22.3`, cold `bootstrap.js` import dropped `-328` modules (`2,060 → 1,732`),
+  `-1.03 s` wall (`3,165.9 → 2,131.2 ms`), and `-69 MB` RSS (`270.8 → 201.6 MB`; RSS delta
+  `227.1 → 158.2 MB`).
 
 ## Single-submodule unification
 

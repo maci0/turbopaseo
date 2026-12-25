@@ -11,7 +11,7 @@ Claude Code, which has to be disclosed.
 Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
 `fs-watch` is stacked on `process-signals`. Each reproduction in
 `.scratch/porf-up/repro/` was compiled and run on untouched `728a70c` and on the branch.
-Patches `14`–`20` are tracked in `patches/porffor/`.
+Patches `14`–`21` are tracked in `patches/porffor/`.
 
 | Branch | Reproduction | Node | `728a70c` | Branch |
 | --- | --- | --- | --- | --- |
@@ -28,6 +28,7 @@ Patches `14`–`20` are tracked in `patches/porffor/`.
 | `http-fs-readfile-fastpath` | `readFileSync` 5.7 KB; `paseo-worker` `.rela.dyn` | — | 16.41 µs (8 syscalls); 2.19 MB | 10.73 µs (4 syscalls); 288 B + 12 KB `.relr.dyn` |
 | `json-stringify-fastpath` | 89 KB diff payload | 444 µs | 2,533 µs | 373 µs |
 | `uws-chunked-sendmsg` | 2.56 MB (40×64 KB chunks) | — | 1,745 writes, 3.81 ms/req | 935 writes (-46.4%), 3.55 ms/req |
+| `compiler-cold-unit-size-and-lazy-init` | `porf_data_init` (11.06 MB); lazy `#mod_*` stubs | — | 43.4 ms (+5,460 minflt) | 23.3 ms (+2,733 minflt, -50%); -631 CLI / -825 worker |
 
 Send `stream-web-adapters` first: it is a regression in the latest release and easy to
 check. A search of open and closed issues found no report of the first four.
@@ -197,6 +198,25 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
   `AsyncSocket::write`, and mirror `HTTP_HEAD_ENDED` in `Slot`.
 - Measured (2.56 MB = 40×64 KB chunks): `-46.4%` write syscalls (`1,745 sendto → 821 sendmsg`
   + `114 sendto = 935`), median wall `3.81 → 3.55 ms/req` (`-6.7%`).
+
+## `compiler-cold-unit-size-and-lazy-init`
+
+- Patch `21` (`compiler/index.js`, `compiler/render.js`, `compiler/modules.js`,
+  `compiler/codegen.js`).
+- Cold-unit `-Oz`: when `Prefs.O !== '0'`, compile large cold third-party/AOT units
+  (`ws-outbound`, `claude-agent-sdk`, `packages_highlight_dist_*`, `lezer`, `codemirror`,
+  `modelcontextprotocol`, `agentclientprotocol`, `node_modules_zod_*`, `node_modules_ajv*`,
+  `node_modules_openai_*`, `node_modules_parse5*`) with `-Oz` (Paseo-specific glob list;
+  upstream would need a generic heuristic or CLI flag).
+- Direct LZ4 decode: when `--compress-data` emits one run (`runs.length === 1`), decode
+  straight into `MEM + off` (skipping scratch `mmap`/`memcpy`/`munmap`) and use `memcpy`
+  for non-overlapping matches (`off >= len`) in `porf_lz4_decode`. On `paseo-worker`'s
+  11.06 MB blob, `porf_data_init()` fell `43.4 → 23.3 ms` (1.86× faster) and minor faults
+  `+5,460 → +2,733` (`-50%`).
+- Lazy `#mod_*` elision: leave lazy `#state#m<id>` uninitialized (`undefined` in `.bss`)
+  and elide declaration-only `var` `#mod_<unit>` stubs (`isNoopModuleInit`) from
+  `p_main__main()` (`-631` CLI / `-825` worker stubs; `-2.17 ms` and `-161` minor faults
+  on uncompressed `-Oz` CLI `--version`).
 
 ## `render`: large dispatch switch
 
