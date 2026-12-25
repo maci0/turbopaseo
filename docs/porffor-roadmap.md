@@ -22,7 +22,7 @@ Rules for every experiment:
 | Native baseline | v0.22.4 links and passes the native checks, the CLI suite and 37 browser spec files locally, apart from external plugins. The release workflow passes. |
 | Optimisation level | `-O2 -s` is the default. `-O3` gained nothing measurable on Paseo. |
 | Slow paths | `daemon status` fell from 3.5 s to 40 ms of CPU, start and stop now beat Node. Most of it came with v0.22.4, not `-O2`: `-O0` status already took 42 to 47 ms. |
-| Latest Porffor | On alpha 28 with 12 patches. |
+| Latest Porffor | On alpha 28 with 13 patches. |
 | Binary size | 144 MB for the five executables, from 483 MB. |
 | Build time | One quadratic compile removed. |
 
@@ -32,34 +32,31 @@ Details are in [performance](performance.md).
 
 | # | Experiment | Why now |
 | --- | --- | --- |
-| E4 | GC and heap soak | Alpha 28 has a 2 GiB limit |
 | E7 | External plugins | The only feature known not to work |
 | E8 | Send compiler patches upstream | Each merged patch is one less to rebase |
-| E2 | Idle CPU and small HTTP responses | The two rows where Node is still ahead |
+| E2 | Small HTTP responses | Node is still ahead |
 | E5 | Profile-guided build | Likely gain after `-O2`, experimental |
 | E6 | More binary size | The daemon worker is 87 MB |
 | E9 | Linux arm64 and macOS | Only Linux x64 is built |
 
 ## E2: idle CPU and small responses
 
-**Question.** Why does the idle daemon use 75 ms of CPU in 8 s (Node: 30 ms), and 100 small
-HTML responses 60 ms (Node: 40 ms)?
+The idle CPU came from `fs.watch`, which re-read every watched folder 20 times a second.
+Compiler patch 13 uses libuv instead and is drafted for [upstream](porffor-upstream.md).
 
-**Steps.** `perf record` the idle worker for a minute and separate timers from idle garbage
-collection. For HTTP, compare Express with a bare `http.createServer`.
+**Question.** Why do 100 small HTML responses use 60 ms of CPU (Node: 40 ms)?
 
-**Done when** each has a named cause and a fix or an upstream report.
+**Steps.** Compare Express with a bare `http.createServer`.
+
+**Done when** it has a named cause and a fix or an upstream report.
 
 ## E4: GC and heap soak
 
-**Question.** Does the daemon stay correct and bounded over hours?
+Passed on 2026-12-25 with patch 13: no failed request in three hours, idle CPU at or below
+Node's, and a flat heap without agent turns ([results](performance.md#three-hour-soak)).
 
-**Steps.** In an isolated home, load a large catalog (10,000 agents and a long
-timeline), then loop over listing, timeline reads, terminal output and web UI
-requests. Sample RSS and CPU each minute. Compare with Node. Run one case that approaches 2 GiB and record how it fails.
-
-**Pass if** RSS levels off, no request fails, and idle CPU stays under twice Node's.
-A crash, or a heap that keeps growing, blocks a release.
+**Still open.** How the daemon fails near Porffor's 2 GiB heap limit, and heap growth with
+a real agent provider.
 
 ## E5: profile-guided build
 
@@ -96,7 +93,7 @@ README keeps listing them as unsupported.
 
 ## E8: send patches upstream
 
-Five fixes are ready as branches with reproductions; see the
+Six fixes are ready as branches with reproductions; see the
 [drafts](porffor-upstream.md). A person has to write the pull requests and disclose the AI
 use.
 

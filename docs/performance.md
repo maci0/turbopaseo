@@ -24,6 +24,40 @@ by up to 40%, so small differences mean nothing.
 
 Node is ahead on the idle daemon and on small HTML responses.
 
+These runs had no workspace open, so they missed the folder polling described in the
+[port log](porffor-port.md#native-verification). With a clone of the Paseo repository
+open (one 2026-12-25 run each, `packages/app` removed for the 693-folder rows), after
+20 s to settle:
+
+| Folders | Build | CPU over about 20 s | Request, median / longest | File change reported after |
+| ---: | --- | ---: | ---: | ---: |
+| 693 | Published v0.22.4 | 19.16 s | 38 / 702 ms | 1.4 s |
+| 693 | Patch 13 | 0.11 s | 1.6 / 11 ms | 1.0 s |
+| 1,063 | Published v0.22.4 | 0.63 s, watcher setup timed out | 1.1 / 10 ms | 7.5 s |
+| 1,063 | Patch 13 | 0.24 s | 1.1 / 39 ms | 1.2 s |
+| 1,063 | Node | 0.11 s | 1.4 / 10 ms | 1.3 s |
+
+### Three-hour soak
+
+2026-12-25, `scripts/porffor-soak.mjs` on the same shared host: 10,000 agents, a round of
+listing, timeline, terminal and web requests every two seconds, and 90 mock agent turns.
+One run each.
+
+| | Node | Published v0.22.4 | Patch 13 |
+| --- | ---: | ---: | ---: |
+| Failed requests | 0 | 0 | 0 |
+| Idle CPU over 5 minutes, before / after | 1.00 / 0.65 s | 7.28 / 7.11 s | 0.99 / 0.35 s |
+| CPU, whole run | 619 s | 1,189 s | 977 s |
+| Agent list, median in the last hour | 52 ms | 101 ms | 74 ms |
+| RSS, median in the last 20 minutes | 399 MB | 266 MB | 313 MB |
+
+Under this steady load, the native daemon uses more CPU than Node.
+
+With patch 13, the live heap grew from 65 to 87 MB over the three hours. The mock provider
+keeps every event. In a one-hour run without turns (`--no-turns`), the live heap was
+63.6 MB after 15 minutes and 63.7 MB after 60. RSS excludes swapped memory, so it
+understates growth.
+
 The [release workflow](https://github.com/maci0/turbopaseo/actions/runs/51597967634)
 compared the installed archive with npm Paseo v0.22.4, one round each on a GitHub runner:
 

@@ -94,6 +94,22 @@ The [release workflow](https://github.com/maci0/turbopaseo/actions/runs/51597967
 passes on Ubuntu 24.04. Its first run failed because Porffor's TLS and UDP code needed
 OpenSSL 3.3 and libuv 1.49; compiler patch 08 now covers both.
 
+Later testing found three faults in the published v0.22.4 archive, fixed in v0.23.0:
+
+- `fs.watch` re-read every watched folder 20 times a second. With a 693-folder
+  repository open, the daemon used about a full core. With 1,063 folders, watcher setup
+  timed out and Paseo fell back to slower polling. Compiler patch 13 uses libuv instead.
+  Recursive watches, which Paseo uses on macOS and Windows, still poll.
+- The Paseo patch had dropped the removal of an interrupted terminal-worker copy, which
+  could stop new terminals from starting.
+- With `GIT_LITERAL_PATHSPECS` set in the daemon's environment, the diffs of committed
+  files came back empty.
+
+[ugit](https://github.com/maci0/ugit) 0.5.0 cannot replace git under Paseo yet. Commits can
+silently leave out edits ([#1](https://github.com/maci0/ugit/issues/1)) or remove submodules
+([#15](https://github.com/maci0/ugit/issues/15)). Its issues 1 to 27 cover the
+differences found that its docs do not list.
+
 Not checked: Copilot, Pi and Gemini, which are not installed here, and the scheduled
 Porffor update workflow.
 
