@@ -4,10 +4,10 @@
 
 A native [Paseo](https://github.com/getpaseo/paseo) v0.22.4 port using Porffor.
 
-Both submodules pin the same upstream release. Builds apply `patches/porffor-paseo/` to
-`work/paseo/` and the compiler fixes in `patches/porffor/`. Native binaries go to
-`builds/` (Paseo's to `builds/porffor/`), candidate archives to `dist/`. Daemon and suite
-verification remain open.
+The `paseo` submodule tracks `maci0/paseo` (`0.22.4-bun`), carrying the guarded Porffor
+runtime paths directly. Builds apply compiler patches in `patches/porffor/` and dependency
+patches in `patches/porffor-node-modules/`. Native binaries go to `builds/` (Paseo's to
+`builds/porffor/`), candidate archives to `dist/`. Daemon and suite verification remain open.
 
 ## Install
 
@@ -41,7 +41,7 @@ newer, and the libuv and OpenSSL development headers.
 
 ```
 git submodule sync
-git submodule update --init work/paseo
+git submodule update --init paseo
 make porffor-deps     # npm dependencies of the pinned Paseo
 make                  # the CLI
 make daemon           # supervisor, daemon, terminal and speech workers

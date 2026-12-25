@@ -11,7 +11,7 @@ on:
       - 'patches/**'
       - 'scripts/**'
       - 'tp/**'
-      - 'work/paseo'
+      - 'paseo'
   push:
     tags:
       - 'v*'
@@ -43,11 +43,11 @@ jobs:
         with:
           node-version: '24.22.3'
           cache: npm
-          cache-dependency-path: work/paseo/package-lock.json
+          cache-dependency-path: paseo/package-lock.json
       - name: Check release version
         if: github.ref_type == 'tag'
         run: |
-          version=$(node -p 'require("./work/paseo/packages/server/package.json").version')
+          version=$(node -p 'require("./paseo/packages/server/package.json").version')
           # A -N suffix marks a rebuild of the same Paseo version.
           [[ "$GITHUB_REF_NAME" =~ ^"v$version"(-[1-9][0-9]*)?$ ]]
       - name: Install native build dependencies
@@ -74,7 +74,7 @@ jobs:
           verification_log="$RUNNER_TEMP/archive-verification.log"
           verify_archive() {
             cd dist
-            version=$(node -p 'require("../work/paseo/packages/server/package.json").version')
+            version=$(node -p 'require("../paseo/packages/server/package.json").version')
             archive="paseo-$version-porffor-linux-x64.tar.gz"
             sha256sum --check "$archive.sha256" tp-linux-x64.sha256
             prefix="$RUNNER_TEMP/installed"
@@ -83,8 +83,8 @@ jobs:
             cd ..
             candidate=$(readlink -f "$prefix/bin/paseo")
             (
-              mv work/paseo work/paseo-build-source
-              trap 'mv work/paseo-build-source work/paseo' EXIT
+              mv paseo paseo-build-source
+              trap 'mv paseo-build-source paseo' EXIT
               PATH=/usr/bin:/bin python3 scripts/porffor-daemon-check.py "$candidate" --builtins
             )
             printf 'smoke_passed=true\n' >> "$GITHUB_OUTPUT"
@@ -118,7 +118,7 @@ jobs:
         run: |
           candidate=$(readlink -f "$RUNNER_TEMP/installed/bin/paseo")
           web="$(dirname "$candidate")/web-ui"
-          version=$(node -p 'require("./work/paseo/packages/cli/package.json").version')
+          version=$(node -p 'require("./paseo/packages/cli/package.json").version')
           baseline="$RUNNER_TEMP/paseo-node"
           npm install --prefix "$baseline" --no-audit --no-fund "@getpaseo/cli@$version"
           mkdir -p benchmark-results

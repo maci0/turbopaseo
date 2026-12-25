@@ -1,12 +1,11 @@
 # Native Paseo builds.
 .DEFAULT_GOAL := porffor-cli
 #
-# Both submodules pin the same upstream release. The work tree receives the
-# Porffor source and dependency patches. Outputs land in builds/ and dist/.
+# The paseo submodule tracks maci0/paseo (0.22.4-bun). Dependency patches live in
+# patches/porffor-node-modules/. Outputs land in builds/ and dist/.
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-WORK_DIR := $(ROOT)/work
-PASEO := $(WORK_DIR)/paseo
+PASEO := $(ROOT)/paseo
 PATCH_DIR := $(ROOT)/patches
 BUILD_DIR := $(ROOT)/builds
 DIST_DIR := $(ROOT)/dist
@@ -54,7 +53,7 @@ ifndef HOST_TARGET
   $(error unsupported host $(UNAME_S)/$(UNAME_M); set HOST_TARGET and HOST_NAME)
 endif
 
-.PHONY: help host daemon tp dist FORCE work source-patches patches paseo-build paseo-deps paseo-check clean distclean
+.PHONY: help host daemon tp dist FORCE patches paseo-build paseo-deps paseo-check clean distclean
 
 .PHONY: porffor-compiler porffor-latest porffor-smoke
 porffor-compiler: $(PORFFOR_DIR)/.ready
@@ -101,23 +100,16 @@ help:
 	@echo "make porffor-worker-c  compile the daemon worker to C"
 	@echo "make porffor-cli-c    compile the pinned CLI to C for porting checks"
 	@echo "make dist             Porffor archive and checksum in $(DIST_DIR)"
-	@echo "make work             export the paseo submodule into $(PASEO)"
-	@echo "make source-patches   apply the Porffor source patch to $(PASEO)"
 	@echo "make patches          apply the Porffor dependency patches"
-	@echo "make paseo-deps       npm install the work tree and build its packages"
+	@echo "make paseo-deps       npm install $(PASEO) and build its packages"
 	@echo "make paseo-build      rebuild the workspace packages and server dist/ (native builds run it)"
-	@echo "make paseo-check      Paseo's own typecheck and build on the patched tree, then the JS CLI under node"
+	@echo "make paseo-check      Paseo's own typecheck and build, then the JS CLI under node"
 	@echo "make clean            delete the executables in $(BUILD_DIR)"
-	@echo "make distclean        also delete the work tree's node_modules and build output"
+	@echo "make distclean        also delete $(PASEO)'s node_modules and build output"
 	@echo
 
-work: $(PASEO)/package.json
-
 $(PASEO)/package.json:
-	git -C $(ROOT) submodule update --init work/paseo
-
-source-patches: work
-	$(call apply_porffor_patches,$(PATCH_DIR)/porffor-paseo)
+	git -C $(ROOT) submodule update --init paseo
 
 patches:
 	$(call apply_porffor_patches,$(PATCH_DIR)/porffor-node-modules)
@@ -125,7 +117,7 @@ patches:
 paseo-deps: porffor-deps
 	$(MAKE) porffor-build
 
-# Build the workspace packages and the daemon runtime assets from patched source.
+# Build the workspace packages and the daemon runtime assets from source.
 paseo-build:
 	cd $(PASEO) && { $(NPM) run build --workspace=@getpaseo/protocol & protocol=$$!; \
 	  $(NPM) run build --workspace=@getpaseo/relay & relay=$$!; \
@@ -136,10 +128,10 @@ paseo-build:
 	cd $(PASEO) && $(NPM) run build --workspace=@getpaseo/server
 	cd "$(PASEO)" && $(NPM) run postinstall
 
-# The patched tree must still build and run as normal Paseo under Node.
-paseo-check: source-patches patches
-	cd $(PASEO) && $(NPM) run typecheck:server
+# The submodule tree must still build and run as normal Paseo under Node.
+paseo-check: $(PASEO)/package.json patches
 	cd $(PASEO) && $(NPM) run build:server
+	cd $(PASEO) && $(NPM) run typecheck:server
 	cd $(PASEO) && $(NODE) packages/cli/bin/paseo --help | grep -q '^Usage: paseo '
 	cd $(PASEO) && test "$$($(NODE) packages/cli/bin/paseo --version)" = "$$($(NODE) -p 'require("./packages/cli/package.json").version')"
 	@echo 'paseo-check: typecheck, build, node CLI --help and --version passed'
@@ -156,7 +148,7 @@ $(BUILD_DIR)/tp-$(HOST_NAME): $(ROOT)/tp/index.ts porffor-compiler FORCE
 	$(PORF) native $(PORFFOR_OPT) "$<" -o "$@"
 
 # npm 12 refuses tarball URLs by default. Upstream pins its zod-aot fork by URL and hash.
-porffor-deps: work
+porffor-deps: $(PASEO)/package.json
 	cd "$(PASEO)" && $(NPM) ci --allow-remote=root --include-workspace-root --ignore-scripts --no-audit --no-fund \
 	  --workspace=@getpaseo/app --workspace=@getpaseo/builtin-plugins --workspace=@getpaseo/cli --workspace=@getpaseo/client \
 	  --workspace=@getpaseo/highlight --workspace=@getpaseo/plugin \
@@ -171,7 +163,7 @@ define apply_porffor_patches
 	done
 endef
 
-porffor-patches: source-patches patches
+porffor-patches: $(PASEO)/package.json patches
 
 porffor-build: porffor-compiler porffor-patches
 	$(MAKE) paseo-build
@@ -358,7 +350,7 @@ PORFFOR_PACKAGE_NAME = paseo-$(PASEO_VERSION)-porffor-$(HOST_NAME)
 PORFFOR_WEB_UI_DIR ?= $(PASEO)/packages/server/dist/server/web-ui
 
 .PHONY: porffor-web-ui
-porffor-web-ui: source-patches
+porffor-web-ui: $(PASEO)/package.json
 	cd "$(PASEO)" && $(NPM) run postinstall
 	cd "$(PASEO)" && $(NPM) run build:daemon-web-ui
 	test -f "$(PORFFOR_WEB_UI_DIR)/index.html"
@@ -384,7 +376,7 @@ clean:
 	rm -f "$(BUILD_DIR)/tp-$(HOST_NAME)"
 	rm -rf "$(BUILD_DIR)/porffor" "$(DIST_DIR)"
 
-# Removes the work tree's ignored build state (node_modules, dist/) only; the
-# submodule's tracked and untracked source stays.
+# Removes ignored build state (node_modules, dist/) in $(PASEO) only; tracked
+# and untracked source stays.
 distclean: clean
 	git -C $(PASEO) clean -fdqX

@@ -5,9 +5,18 @@ record observable Paseo behavior, replay it against the Porffor AOT build of the
 pinned TypeScript tree, and fix the differences (its `app record`, `app replay`
 and `app lift` steps).
 
+## Single-submodule unification
+
+2026-12-25. `turbopaseo` now tracks a single `paseo` submodule on `maci0/paseo`
+(`0.22.4-bun`, pinned at `c0eccaaa281b7118cf1e9e1b74e6c5603a8a390c`), sharing the same
+branch as `maci0/paseo-bun`. All Porffor runtime changes live directly in that branch
+gated on `process.versions.v8 === "0.0.0"`, removing `work/paseo` and
+`patches/porffor-paseo/`. Only `patches/porffor/` and `patches/porffor-node-modules/`
+remain in this repository.
+
 ## Paseo v0.22.4 rebase
 
-2026-12-24. Both submodules pin `c0accf5796c054f3c5a7efb20db2e85ea9af049e`, 647
+2026-12-24. Earlier dual-submodule layout pinned `c0accf5796c054f3c5a7efb20db2e85ea9af049e`, 647
 upstream commits after v0.20.1. The source patch has two layers:
 
 - **Porffor changes** (36 files), merged by hand onto the new code.
@@ -219,10 +228,10 @@ built Node CLI and replay with the Porffor binary itself.
 set -e
 make porffor-deps
 make porffor-cli
-(cd work/paseo && npm run build --workspace=@getpaseo/cli)
+(cd paseo && npm run build --workspace=@getpaseo/cli)
 recording=$(mktemp)
 trap 'rm -f "$recording"' EXIT
-python3 scripts/porffor-replay.py record "$recording" work/paseo/packages/cli/bin/paseo
+python3 scripts/porffor-replay.py record "$recording" paseo/packages/cli/bin/paseo
 python3 scripts/porffor-replay.py replay "$recording" builds/porffor/paseo
 ```
 
@@ -252,7 +261,7 @@ behavior to its recorded case or upstream test.
 
 The completion gate is a clean replay, the full pinned Paseo suite, and
 end-to-end tests that exercise the shipped native CLI and daemon. Run the
-original suite with `npm test` in `work/paseo` for the baseline. Exercise the
+original suite with `npm test` in `paseo` for the baseline. Exercise the
 same CLI and daemon scenarios with the Porffor artifacts and verify that the
 test processes use those artifacts. For a focused native check, run
 `python3 scripts/porffor-daemon-check.py /path/to/installed/paseo`. It uses
@@ -409,7 +418,7 @@ its checksum and contents checks.
 
 The upstream CLI lifecycle harness now takes
 `PASEO_TEST_CLI` as an absolute path to the native CLI. For example,
-from `work/paseo/packages/cli` run:
+from `paseo/packages/cli` run:
 
 ```sh
 PASEO_TEST_CLI=/path/to/paseo ../../node_modules/.bin/vitest run --maxWorkers=1 \

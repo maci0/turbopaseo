@@ -2,7 +2,7 @@
 // Runs one isolated Paseo daemon under a steady light load and samples its memory and CPU.
 //   node scripts/porffor-soak.mjs <paseo> <web-ui-dir> <output.jsonl> [--minutes 180]
 //     [--agents 10000] [--idle-minutes 5] [--max-rss-mb 1500] [--round-ms 2000] [--no-turns]
-// Needs a built work/paseo for its daemon client. Exits 1 if a request fails, the daemon
+// Needs a built paseo submodule for its daemon client. Exits 1 if a request fails, the daemon
 // dies, or its process tree passes --max-rss-mb.
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { DaemonClient } from "../work/paseo/packages/client/dist/daemon-client.js";
+import { DaemonClient } from "../paseo/packages/client/dist/daemon-client.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
