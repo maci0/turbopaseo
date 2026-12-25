@@ -104,6 +104,18 @@ Later testing found three faults in the published v0.22.4 archive, fixed in v0.2
 - With `GIT_LITERAL_PATHSPECS` set in the daemon's environment, the diffs of committed
   files came back empty.
 
+Side-by-side checks of `v0.22.4-1` against `@getpaseo/cli@0.22.4` confirmed those three
+fixes and matched on CLI help (35 top-level, 28 subcommands), replay cases, config,
+daemon lifecycle/signals, password auth, owner Unix socket HTTP/WS, built-in plugins
+(21/21), external-plugin rejection, `EPIPE`, git status/diff/commit/branch, `fs.watch`
+(0.00% idle CPU on 930 dirs), terminals across restart, HTTP/WS/Brotli assets,
+`directory_suggestions_request`, SQLite persistence, speech worker shutdown, and `tp`.
+Subschema `$id`, `$anchor`, and relative `$ref` resolution in `json-schema-validator.ts`
+is fixed for `v0.22.4-2` (79/79 assertions match `ajv`). Remaining minor differences:
+raw malformed HTTP requests hang under uWebSockets instead of returning `400 Bad Request`,
+Porffor omits JS stack traces and uses shorter `JSON.parse` error text on CLI errors, and
+the WAL checkpointer warning includes the build host path.
+
 [ugit](https://github.com/maci0/ugit) 0.5.0 cannot replace git under Paseo yet. Commits can
 silently leave out edits ([#1](https://github.com/maci0/ugit/issues/1)) or remove submodules
 ([#15](https://github.com/maci0/ugit/issues/15)). Its issues 1 to 27 cover the

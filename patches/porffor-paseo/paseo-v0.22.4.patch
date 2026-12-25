@@ -43299,7 +43299,7 @@ new file mode 100644
 index 000000000..6947ff2be
 --- /dev/null
 +++ b/packages/server/src/server/agent/json-schema-validator.test.ts
-@@ -0,0 +1,539 @@
+@@ -0,0 +1,613 @@
 +import { describe, it, expect } from "vitest";
 +import Ajv from "ajv";
 +import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv-provider.js";
@@ -43319,8 +43319,6 @@ index 000000000..6947ff2be
 +// - ajv logs `unknown format "x" ignored` through console.warn; the interpreter is silent.
 +// - A `$ref` cycle that never descends into the data (`{"$ref": "#"}`) makes ajv throw
 +//   RangeError; the interpreter reports a depth error instead.
-+// - `$ref` resolves only `#`, `#/pointer`, and those after the root `$id`; a schema with $ref and
-+//   a nested `$id` is refused.
 +
 +interface CorpusCase {
 +  name: string;
@@ -43782,11 +43780,87 @@ index 000000000..6947ff2be
 +    expect(() => compileJsonSchema({ enum: [] })).toThrow("enum must have non-empty array");
 +  });
 +
-+  it("refuses $ref in a schema with a nested $id", () => {
-+    const schema = { properties: { a: { $id: "a.json", $ref: "#" } } };
-+    expect(() => compileJsonSchema(schema)).toThrow(
-+      "$ref is not supported in a schema whose subschemas declare $id",
-+    );
++  it("resolves relative $ref to a subschema $id", () => {
++    const schema = {
++      $id: "https://example.com/root",
++      type: "object",
++      $defs: { sub: { $id: "sub.json", type: "string", minLength: 2 } },
++      properties: { a: { $ref: "sub.json" }, b: { $ref: "https://example.com/sub.json" } },
++      required: ["a"],
++    };
++    const compiled = compileJsonSchema(schema);
++    expect(compiled.validate({ a: "ok", b: "hi" })).toEqual([]);
++    expect(compiled.validate({ a: "x" })).toHaveLength(1);
++    expect(compiled.validate({ a: "ok", b: 123 })).toHaveLength(1);
++  });
++
++  it("resolves /sub.json and sub.json against an origin-only root $id", () => {
++    const schema = {
++      $id: "https://example.com",
++      type: "object",
++      properties: { item: { $ref: "/sub.json" }, rel: { $ref: "sub.json" } },
++      $defs: { sub: { $id: "sub.json", type: "string" } },
++    };
++    const compiled = compileJsonSchema(schema);
++    expect(compiled.validate({ item: "ok", rel: "fine" })).toEqual([]);
++    expect(compiled.validate({ item: 123 })).toHaveLength(1);
++    expect(compiled.validate({ rel: false })).toHaveLength(1);
++  });
++
++  it("scopes relative $ref #/$defs/n to the enclosing nested $id", () => {
++    const schema = {
++      $id: "https://example.com/root",
++      type: "object",
++      $defs: {
++        n: { type: "string" },
++        sub: {
++          $id: "sub.json",
++          type: "object",
++          $defs: { n: { type: "integer", minimum: 10 } },
++          properties: { count: { $ref: "#/$defs/n" } },
++          required: ["count"],
++        },
++      },
++      properties: { outer: { $ref: "#/$defs/n" }, inner: { $ref: "sub.json" } },
++    };
++    const compiled = compileJsonSchema(schema);
++    expect(compiled.validate({ outer: "ok", inner: { count: 12 } })).toEqual([]);
++    expect(compiled.validate({ outer: 42, inner: { count: 12 } })).toHaveLength(1);
++    expect(compiled.validate({ outer: "ok", inner: { count: 5 } })).toHaveLength(1);
++  });
++
++  it("resolves $anchor and draft-07 fragment $id anchors", () => {
++    const schema = {
++      $id: "https://example.com/root.json",
++      $defs: {
++        pos: { $id: "#positive", type: "number", exclusiveMinimum: 0 },
++        sub: { $id: "sub.json", $anchor: "mySub", type: "string", minLength: 3 },
++      },
++      type: "object",
++      properties: {
++        x: { $ref: "#positive" },
++        y: { $ref: "sub.json#mySub" },
++      },
++    };
++    const compiled = compileJsonSchema(schema);
++    expect(compiled.validate({ x: 1, y: "abc" })).toEqual([]);
++    expect(compiled.validate({ x: 0, y: "abc" })).toHaveLength(1);
++    expect(compiled.validate({ x: 1, y: "ab" })).toHaveLength(1);
++  });
++
++  it("throws for missing $ref and anchor inside root and nested $id scopes", () => {
++    expect(() =>
++      compileJsonSchema({ $id: "https://example.com/root", $ref: "nope.json" }),
++    ).toThrow("can't resolve reference nope.json from id https://example.com/root");
++    expect(() =>
++      compileJsonSchema({
++        $id: "https://example.com/root",
++        properties: { a: { $id: "sub.json", $ref: "#/$defs/missing" } },
++      }),
++    ).toThrow("can't resolve reference #/$defs/missing from id https://example.com/sub.json");
++    expect(() =>
++      compileJsonSchema({ $id: "https://example.com/root", $ref: "#noSuchAnchor" }),
++    ).toThrow("can't resolve reference #noSuchAnchor from id https://example.com/root");
 +  });
 +
 +  it("reports a depth error for a $ref cycle that never consumes data", () => {
@@ -43844,7 +43918,7 @@ new file mode 100644
 index 000000000..c36d7ce18
 --- /dev/null
 +++ b/packages/server/src/server/agent/json-schema-validator.ts
-@@ -0,0 +1,993 @@
+@@ -0,0 +1,1127 @@
 +import type {
 +  JsonSchemaType as McpJsonSchemaType,
 +  JsonSchemaValidator as McpJsonSchemaValidatorFunction,
@@ -44051,18 +44125,87 @@ index 000000000..c36d7ce18
 +  }
 +}
 +
++const SCHEMA_VALUE_KEYWORDS = ["not", "if", "then", "else", "additionalItems", "contains", "propertyNames", "additionalProperties"];
++const SCHEMA_LIST_KEYWORDS = ["anyOf", "oneOf", "allOf", "prefixItems"];
++const SCHEMA_MAP_KEYWORDS = ["properties", "patternProperties", "definitions", "$defs", "dependentSchemas"];
++
++function splitFragment(uri: string): [string, string | undefined] {
++  const hash = uri.indexOf("#");
++  if (hash === -1) return [uri, undefined];
++  return [uri.slice(0, hash), uri.slice(hash + 1)];
++}
++
++function stripFragment(uri: string): string {
++  const hash = uri.indexOf("#");
++  return hash === -1 ? uri : uri.slice(0, hash);
++}
++
++function removeDotSegments(path: string): string {
++  const leadingSlash = path.startsWith("/");
++  const trailingSlash = path.endsWith("/");
++  const output: string[] = [];
++  for (const segment of path.split("/")) {
++    if (segment === "" || segment === ".") continue;
++    if (segment === "..") output.pop();
++    else output.push(segment);
++  }
++  const joined = output.join("/");
++  return (leadingSlash ? "/" : "") + joined + (trailingSlash && joined !== "" ? "/" : "");
++}
++
++function resolveUri(base: string, ref: string): string {
++  const [refMain, refFrag] = splitFragment(ref);
++  const fragSuffix = refFrag === undefined ? "" : `#${refFrag}`;
++  if (refMain === "") return `${stripFragment(base)}${fragSuffix}`;
++  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(refMain)) return ref;
++  const baseNoFrag = stripFragment(base);
++  if (baseNoFrag === "") return ref;
++  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*:)?(\/\/[^/?#]*)?([^?#]*)/.exec(baseNoFrag);
++  const scheme = match?.[1] ?? "";
++  const authority = match?.[2] ?? "";
++  const basePath = match?.[3] ?? "";
++  if (refMain.startsWith("//")) return `${scheme}${refMain}${fragSuffix}`;
++  const query = refMain.indexOf("?");
++  const refPath = query === -1 ? refMain : refMain.slice(0, query);
++  const refQuery = query === -1 ? "" : refMain.slice(query);
++  let merged: string;
++  if (refPath.startsWith("/")) {
++    merged = refPath;
++  } else if (authority !== "" && basePath === "") {
++    merged = `/${refPath}`;
++  } else {
++    const slash = basePath.lastIndexOf("/");
++    merged = (slash === -1 ? "" : basePath.slice(0, slash + 1)) + refPath;
++  }
++  return `${scheme}${authority}${removeDotSegments(merged)}${refQuery}${fragSuffix}`;
++}
++
++function resolveSubschemaBase(parentBase: string, schema: JsonObject): string {
++  const id = schema.$id;
++  if (typeof id === "string" && id !== "" && !id.startsWith("#")) {
++    return stripFragment(resolveUri(parentBase, id));
++  }
++  return parentBase;
++}
++
++interface SchemaLocation {
++  pointer: string;
++  schema: JsonObject;
++  baseUri: string;
++}
++
 +class Compiler {
 +  private readonly root: unknown;
 +  private readonly rootId: string;
 +  private readonly nodes = new Map<string, SchemaNode>();
-+  private hasNestedId = false;
-+  private hasRef = false;
++  private readonly resources = new Map<string, SchemaLocation>();
++  private readonly anchors = new Map<string, SchemaLocation>();
 +
 +  constructor(root: unknown) {
 +    this.root = root;
 +    const rootObject = asObject(root);
 +    const id = rootObject?.$id;
-+    this.rootId = typeof id === "string" ? id.replace(/#$/, "") : "";
++    this.rootId = typeof id === "string" ? stripFragment(id) : "";
 +  }
 +
 +  compileRoot(): SchemaNode {
@@ -44075,15 +44218,77 @@ index 000000000..c36d7ce18
 +      if (typeof metaSchema === "string" && !DRAFT_07_META_SCHEMA_IDS.has(metaSchema)) {
 +        throw new Error(`no schema with key or ref "${metaSchema}"`);
 +      }
++      this.resources.set(this.rootId, { pointer: "", schema: rootObject, baseUri: this.rootId });
 +    }
-+    const node = this.compileAt("", this.root, 0);
-+    if (this.hasNestedId && this.hasRef) {
-+      throw new Error("$ref is not supported in a schema whose subschemas declare $id");
-+    }
-+    return node;
++    this.indexSchema("", this.root, this.rootId, 0);
++    return this.compileResolved("", this.root, 0, this.rootId);
 +  }
 +
-+  compileAt(pointer: string, schema: unknown, depth: number): SchemaNode {
++  private indexSchema(pointer: string, schema: unknown, baseUri: string, depth: number): void {
++    if (depth > MAX_SCHEMA_DEPTH) return;
++    const object = asObject(schema);
++    if (object === undefined) return;
++    const currentBase = pointer === "" ? baseUri : resolveSubschemaBase(baseUri, object);
++    const location: SchemaLocation = { pointer, schema: object, baseUri: currentBase };
++    const id = object.$id;
++    if (typeof id === "string" && id !== "") {
++      if (id.startsWith("#")) {
++        const anchor = id.slice(1);
++        if (anchor !== "" && !anchor.startsWith("/")) {
++          this.anchors.set(`${baseUri}#${anchor}`, location);
++        }
++      } else {
++        this.resources.set(currentBase, location);
++      }
++    }
++    const anchor = object.$anchor;
++    if (typeof anchor === "string" && anchor !== "") {
++      this.anchors.set(`${currentBase}#${anchor}`, location);
++    }
++    for (const keyword of SCHEMA_VALUE_KEYWORDS) {
++      if (object[keyword] !== undefined) {
++        this.indexSchema(`${pointer}/${escapePointerSegment(keyword)}`, object[keyword], currentBase, depth + 1);
++      }
++    }
++    const items = object.items;
++    if (Array.isArray(items)) {
++      for (let i = 0; i < items.length; i += 1) {
++        this.indexSchema(`${pointer}/items/${i}`, items[i], currentBase, depth + 1);
++      }
++    } else if (items !== undefined) {
++      this.indexSchema(`${pointer}/items`, items, currentBase, depth + 1);
++    }
++    for (const keyword of SCHEMA_LIST_KEYWORDS) {
++      const list = asArray(object[keyword]);
++      if (list === undefined) continue;
++      for (let i = 0; i < list.length; i += 1) {
++        this.indexSchema(`${pointer}/${keyword}/${i}`, list[i], currentBase, depth + 1);
++      }
++    }
++    for (const keyword of SCHEMA_MAP_KEYWORDS) {
++      const map = asObject(object[keyword]);
++      if (map === undefined) continue;
++      for (const name of Object.keys(map)) {
++        if (name === "__proto__") continue;
++        this.indexSchema(`${pointer}/${keyword}/${escapePointerSegment(name)}`, map[name], currentBase, depth + 1);
++      }
++    }
++    const deps = asObject(object.dependencies);
++    if (deps !== undefined) {
++      for (const name of Object.keys(deps)) {
++        if (name === "__proto__" || Array.isArray(deps[name])) continue;
++        this.indexSchema(`${pointer}/dependencies/${escapePointerSegment(name)}`, deps[name], currentBase, depth + 1);
++      }
++    }
++  }
++
++  compileAt(pointer: string, schema: unknown, depth: number, parentBaseUri: string): SchemaNode {
++    const object = asObject(schema);
++    const nodeBase = object === undefined ? parentBaseUri : resolveSubschemaBase(parentBaseUri, object);
++    return this.compileResolved(pointer, schema, depth, nodeBase);
++  }
++
++  private compileResolved(pointer: string, schema: unknown, depth: number, nodeBase: string): SchemaNode {
 +    const cached = this.nodes.get(pointer);
 +    if (cached !== undefined) return cached;
 +    if (depth > MAX_SCHEMA_DEPTH) {
@@ -44099,8 +44304,7 @@ index 000000000..c36d7ce18
 +    if (object === undefined) {
 +      throw new Error(`schema is invalid: data${pointer} must be object,boolean`);
 +    }
-+    if (pointer !== "" && typeof object.$id === "string") this.hasNestedId = true;
-+    const reader = new KeywordReader(this, object, pointer, depth);
++    const reader = new KeywordReader(this, object, pointer, depth, nodeBase);
 +    compileTypes(node, reader);
 +    compileApplicators(node, reader);
 +    compileScalarKeywords(node, reader);
@@ -44109,22 +44313,22 @@ index 000000000..c36d7ce18
 +    return node;
 +  }
 +
-+  /** Resolves `#`, `#/json/pointer`, and the same with the root `$id` in front. */
-+  resolveRef(ref: string, depth: number): SchemaNode {
-+    this.hasRef = true;
-+    let fragment: string | undefined;
-+    if (ref.startsWith("#")) {
-+      fragment = ref.slice(1);
-+    } else if (this.rootId !== "" && (ref === this.rootId || ref.startsWith(`${this.rootId}#`))) {
-+      fragment = ref.slice(this.rootId.length + 1);
++  /** Resolves `$ref` against the current base URI, supporting nested `$id` and `$anchor`. */
++  resolveRef(ref: string, depth: number, baseUri: string): SchemaNode {
++    const missing = new Error(`can't resolve reference ${ref} from id ${baseUri === "" ? "#" : baseUri}`);
++    const [targetBase, rawFragment] = splitFragment(resolveUri(baseUri, ref));
++    const fragment = rawFragment ?? "";
++    if (fragment !== "" && !fragment.startsWith("/")) {
++      const hit = this.anchors.get(`${targetBase}#${fragment}`);
++      if (hit === undefined) throw missing;
++      return this.compileResolved(hit.pointer, hit.schema, depth + 1, hit.baseUri);
 +    }
-+    const missing = new Error(
-+      `can't resolve reference ${ref} from id ${this.rootId === "" ? "#" : this.rootId}`,
-+    );
-+    if (fragment === undefined || (fragment !== "" && !fragment.startsWith("/"))) throw missing;
++    const resource = this.resources.get(targetBase);
++    if (resource === undefined) throw missing;
 +    const segments = fragment === "" ? [] : fragment.slice(1).split("/");
-+    let target: unknown = this.root;
-+    const path: string[] = [];
++    let target: unknown = resource.schema;
++    let targetBaseUri = resource.baseUri;
++    const path = resource.pointer === "" ? [] : resource.pointer.slice(1).split("/");
 +    for (const raw of segments) {
 +      const segment = unescapePointerSegment(raw);
 +      const list = asArray(target);
@@ -44137,11 +44341,13 @@ index 000000000..c36d7ce18
 +        if (object === undefined || !Object.hasOwn(object, segment)) throw missing;
 +        target = object[segment];
 +      }
++      const nextObject = asObject(target);
++      if (nextObject !== undefined) targetBaseUri = resolveSubschemaBase(targetBaseUri, nextObject);
 +      path.push(escapePointerSegment(segment));
 +    }
 +    if (target === undefined) throw missing;
 +    const pointer = path.length === 0 ? "" : `/${path.join("/")}`;
-+    return this.compileAt(pointer, target, depth + 1);
++    return this.compileResolved(pointer, target, depth + 1, targetBaseUri);
 +  }
 +}
 +
@@ -44150,13 +44356,15 @@ index 000000000..c36d7ce18
 +  readonly schema: JsonObject;
 +  readonly pointer: string;
 +  readonly depth: number;
++  readonly baseUri: string;
 +  readonly compiler: Compiler;
 +
-+  constructor(compiler: Compiler, schema: JsonObject, pointer: string, depth: number) {
++  constructor(compiler: Compiler, schema: JsonObject, pointer: string, depth: number, baseUri: string) {
 +    this.compiler = compiler;
 +    this.schema = schema;
 +    this.pointer = pointer;
 +    this.depth = depth;
++    this.baseUri = baseUri;
 +  }
 +
 +  has(keyword: string): boolean {
@@ -44225,7 +44433,7 @@ index 000000000..c36d7ce18
 +  }
 +
 +  compileChild(relativePointer: string, schema: unknown): SchemaNode {
-+    return this.compiler.compileAt(`${this.pointer}${relativePointer}`, schema, this.depth + 1);
++    return this.compiler.compileAt(`${this.pointer}${relativePointer}`, schema, this.depth + 1, this.baseUri);
 +  }
 +}
 +
@@ -44250,7 +44458,7 @@ index 000000000..c36d7ce18
 +
 +function compileApplicators(node: SchemaNode, reader: KeywordReader): void {
 +  const ref = reader.string("$ref");
-+  if (ref !== undefined) node.ref = reader.compiler.resolveRef(ref, reader.depth);
++  if (ref !== undefined) node.ref = reader.compiler.resolveRef(ref, reader.depth, reader.baseUri);
 +  if (reader.has("const")) {
 +    node.hasConst = true;
 +    node.constValue = reader.schema.const;
