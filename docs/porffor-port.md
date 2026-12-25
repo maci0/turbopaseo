@@ -5,7 +5,7 @@ record observable Paseo behavior, replay it against the Porffor AOT build of the
 pinned TypeScript tree, and fix the differences (its `app record`, `app replay`
 and `app lift` steps).
 
-## v0.22.4-5–v0.22.4-7 performance updates
+## v0.22.4-5–v0.22.4-8 performance updates
 
 2026-12-25. `v0.22.4-5` (Porffor patches `15`–`18`, `--compress-data`, and Paseo
 `f5a8be239`) vs `v0.22.4-3` and Node `v24.22.3` (alternating benchmarks):
@@ -82,6 +82,38 @@ Verified `v0.22.4-6` vs `v0.22.4-3` and Node `v24.22.3` (alternating p50):
   Node `v24.22.3`, cold `bootstrap.js` import dropped `-328` modules (`2,060 → 1,732`),
   `-1.03 s` wall (`3,165.9 → 2,131.2 ms`), and `-69 MB` RSS (`270.8 → 201.6 MB`; RSS delta
   `227.1 → 158.2 MB`).
+
+Verified quiet-host `v0.22.4-7` vs `v0.22.4-3` and Node `v24.22.3` (alternating p50):
+
+- CLI: `--version` `12.20 ms` (`8.13×` Node), `--help` `15.70 ms` (`6.06×`), `ls --json`
+  `26.97 ms` (`6.04×`).
+- Daemon: cold start `1,243.7 ms` (`4.71×` Node wall / `6.41×` less CPU), idle RSS
+  `162.6 MB` (`2.92×` smaller than Node), post-workload end RSS `191.3 MB` (`3.14×`
+  smaller).
+- HTTP, WS, and git: 2.52 MB Brotli serial `1.51 ms` (`5.92×` Node, `20.3×` less CPU) and
+  `c=8` `260.9 rps` (`627 MB/s`, `2.77×` Node); WS connect `8.19 ms` cold / `4.38 ms` warm
+  (`1.85×`/`1.68×` Node); WS `getDaemonStatus` (`c=16`) `1,373 rps`; `checkoutStatus`
+  `15.02 ms` (`1.45×` Node); `checkoutDiff` `54.30 ms` (`12.50×` `v0.22.4-3`, `8.89×` Node).
+- Isolated release verification passed all checks (8/8 CLI replay, daemon/builtins/web-UI/
+  terminal-restart, lazy `/mcp` and `/_internal/mcp/agents` parity, 15/15 `agent logs
+  --follow` `EPIPE`, 100/100 `10×10` CLI burst, 600/600 TCP+Unix WS bursts, 6/6
+  `GIT_LITERAL_PATHSPECS=1` diff, 3/3 concurrent terminals across restart, interrupted
+  terminal-worker copy recovery, 0 launcher/import warnings).
+
+`v0.22.4-8` adds:
+
+- **Porffor patch `22` & patch `21` Zod v4 `-O2` fix (`d7bdb34`)**: defer `uv_default_loop()`,
+  non-eager runtime globals, and `Intl` (`I$init()`), and elide hoisted-const lazy module
+  stubs (`--version` `9.29 ms` median / `8.15 ms` min, `--help` `12.32 ms`, `-29` syscalls,
+  `0` `io_uring_setup` / `epoll_create1`); narrow patch `21`'s Zod `-Oz` glob off hot
+  `zod/v4/core` and `zod/v4/classic` to keep inbound WS validation at `-O2`.
+- **Round-4 daemon boot & SQLite startup (`maci0/paseo@f148411b0`)**: defer `464` more
+  eager boot modules (`1,732 → 1,268`: `undici`, `ajv`, `qrcode`, `markdown-it`, `node-pty`,
+  `voice`, `terminal`); fresh `openDaemonDatabase` `-22.4%`, warm `Agent storage
+  initialized` `-43.3%`; stay on SQLite's on-thread WAL checkpoint under Porffor (skipping
+  the doomed eval-worker spawn and CI-path warning); single-read buffer reuse in
+  `preparePorfforTerminalWorkerRuntime`, content-addressed write skip in `opencode/bridge`,
+  and earlier background terminal-worker launch overlapped with daemon keypair loading.
 
 ## Single-submodule unification
 
@@ -216,9 +248,9 @@ headless Chrome web UI) found two Porffor runtime bugs, fixed for `v0.22.4-3`:
   reaches `'error'` listeners (`20/20` first-write and subsequent-write checks pass).
 
 Remaining minor differences: raw malformed HTTP requests hang under uWebSockets instead
-of returning `400 Bad Request` (no FD leak), Porffor omits JS stack traces and uses
-shorter `JSON.parse` error text on CLI errors, and the WAL checkpointer warning includes
-the build host path.
+of returning `400 Bad Request` (no FD leak), and Porffor omits JS stack traces and uses
+shorter `JSON.parse` error text on CLI errors (the WAL checkpointer warning with the
+build host path is resolved in `v0.22.4-8`).
 
 [ugit](https://github.com/maci0/ugit) 0.5.0 cannot replace git under Paseo yet. Commits can
 silently leave out edits ([#1](https://github.com/maci0/ugit/issues/1)) or remove submodules

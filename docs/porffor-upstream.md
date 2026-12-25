@@ -11,7 +11,7 @@ Claude Code, which has to be disclosed.
 Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
 `fs-watch` is stacked on `process-signals`. Each reproduction in
 `.scratch/porf-up/repro/` was compiled and run on untouched `728a70c` and on the branch.
-Patches `14`–`21` are tracked in `patches/porffor/`.
+Patches `14`–`22` are tracked in `patches/porffor/`.
 
 | Branch | Reproduction | Node | `728a70c` | Branch |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ Patches `14`–`21` are tracked in `patches/porffor/`.
 | `json-stringify-fastpath` | 89 KB diff payload | 444 µs | 2,533 µs | 373 µs |
 | `uws-chunked-sendmsg` | 2.56 MB (40×64 KB chunks) | — | 1,745 writes, 3.81 ms/req | 935 writes (-46.4%), 3.55 ms/req |
 | `compiler-cold-unit-size-and-lazy-init` | `porf_data_init` (11.06 MB); lazy `#mod_*` stubs | — | 43.4 ms (+5,460 minflt) | 23.3 ms (+2,733 minflt, -50%); -631 CLI / -825 worker |
+| `runtime-node-lazy-globals-and-uv` | `paseo --version` / `--help` (n=20 vs `v0.22.4-7`) | — | 12.84 / 15.83 ms (198 syscalls) | 9.29 (min 8.15) / 12.32 ms (169 syscalls, 0 `io_uring_setup` / `epoll_create1`) |
 
 Send `stream-web-adapters` first: it is a regression in the latest release and easy to
 check. A search of open and closed issues found no report of the first four.
@@ -205,9 +206,12 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
   `compiler/codegen.js`).
 - Cold-unit `-Oz`: when `Prefs.O !== '0'`, compile large cold third-party/AOT units
   (`ws-outbound`, `claude-agent-sdk`, `packages_highlight_dist_*`, `lezer`, `codemirror`,
-  `modelcontextprotocol`, `agentclientprotocol`, `node_modules_zod_*`, `node_modules_ajv*`,
-  `node_modules_openai_*`, `node_modules_parse5*`) with `-Oz` (Paseo-specific glob list;
-  upstream would need a generic heuristic or CLI flag).
+  `modelcontextprotocol`, `agentclientprotocol`, `node_modules_zod_v3_*`,
+  `node_modules_zod_v4_locales_*`, `node_modules_zod_v4_mini_*`,
+  `node_modules_zod_v4-mini_*`, `node_modules_zod_*json-schema*`, `node_modules_ajv*`,
+  `node_modules_openai_*`, `node_modules_parse5*`) with `-Oz`, keeping hot `zod/v4/core`
+  and `zod/v4/classic` at `-O2` (Paseo-specific glob list; upstream would need a generic
+  heuristic or CLI flag).
 - Direct LZ4 decode: when `--compress-data` emits one run (`runs.length === 1`), decode
   straight into `MEM + off` (skipping scratch `mmap`/`memcpy`/`munmap`) and use `memcpy`
   for non-overlapping matches (`off >= len`) in `porf_lz4_decode`. On `paseo-worker`'s
@@ -217,6 +221,31 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
   and elide declaration-only `var` `#mod_<unit>` stubs (`isNoopModuleInit`) from
   `p_main__main()` (`-631` CLI / `-825` worker stubs; `-2.17 ms` and `-161` minor faults
   on uncompressed `-Oz` CLI `--version`).
+
+## `runtime-node-lazy-globals-and-uv`
+
+- Patch `22` (`compiler/{codegen,modules,semantic}.js`,
+  `runtime/node/{fs,perf_hooks,process,sources}.js`,
+  `runtime/node/internal/{host,stdin,uv,uws,web}.js`).
+- Lazy `uv_default_loop()`: defer libuv loop creation, idle timer init, and 64 KB buffer
+  allocation to `porf_uv_ensure()` on first libuv/uWS handle or work call; `poll()` and
+  `alive()` handle `porf_uv_loop == NULL` (timer-only waits sleep via `porf_idle_sleep`).
+- Lazy runtime globals: defer non-eager `runtimeGlobals` (`fetch`/Web APIs, `crypto`,
+  `URL*`, `TextEncoder`/`Decoder`, `Abort*`, `Event*`, `Blob`/`File`, Web Streams,
+  `CompressionStream*`, `MessageChannel`, `structuredClone`, `queueMicrotask`, timers,
+  `Error.captureStackTrace`, `process.stdin`, `navigator.hardwareConcurrency`) behind
+  self-replacing `Object.defineProperty` getters/setters evaluating `#eval#m<id>()` on
+  first access; add already-ordered eager-imported global modules to `globalsMod.deps`
+  and re-run `visitPost(entryMod)` so eager imports initialize before binding; defer
+  `readline`/`blob` in `fs.js` and `internal/web.js` in `perf_hooks.js`.
+- Lazy `Intl` & hoisted-const stub elision: defer `intl.js` setup behind `I$init()` on
+  `globalThis.Intl` or locale prototype calls (when Temporal is unused and `Intl` is not
+  user-declared, without leaking `I$*` to `globalThis`); mark hoisted pure `const`
+  functions in lazy modules `_noTdz` and extend `isNoopModuleInit` to elide empty lazy
+  `__mod_*` stubs from `p_main__main()` (CLI `__mod_` calls `170 → 53`).
+- Measured (`n=20` alternating vs `v0.22.4-7`): `paseo --version` `12.84 → 9.29 ms`
+  (min `8.15 ms`, `1.38×` faster), `--help` `15.83 → 12.32 ms` (`1.28×`), `-29` syscalls
+  (`198 → 169`), `0` `io_uring_setup`, `0` `epoll_create1`.
 
 ## `render`: large dispatch switch
 
