@@ -1,0 +1,36 @@
+diff --git a/compiler/uwebsockets/porf_uws.cpp b/compiler/uwebsockets/porf_uws.cpp
+index 86ab8d3..31b0e14 100644
+--- a/compiler/uwebsockets/porf_uws.cpp
++++ b/compiler/uwebsockets/porf_uws.cpp
+@@ -3,6 +3,9 @@
+ #include <uv.h>
+ #include <arpa/inet.h>
+ #include <unistd.h>
++#ifdef __linux__
++#include <sys/epoll.h>
++#endif
+ #include <cerrno>
+ #include <cstring>
+ #include <string>
+@@ -566,14 +569,19 @@ int porf_uws_detach(int slot, const char **head, size_t *head_len) {
+   if (conns[conn].ssl) return -1;
+   *head = uWS::httpRemaining.data();
+   *head_len = uWS::httpRemaining.size();
+-  const int fd = dup(us_poll_fd((us_poll_t *)socket));
++  const int orig_fd = us_poll_fd((us_poll_t *)socket);
++  const int fd = dup(orig_fd);
+   s.done = true;
+   s.released = true;
+   maybe_free(slot);
+   conn_ids.erase(socket);
+   conns[conn].s = nullptr;
+-  free_conns.push_back(conn);
++#ifdef __linux__
++  // dup() keeps the open file description alive, so close() leaves orig_fd in epoll while libuv defers DEL.
++  epoll_ctl(uv_backend_fd(loop), EPOLL_CTL_DEL, orig_fd, nullptr);
++#endif
+   us_socket_close(0, socket, 0, nullptr);
++  free_conns.push_back(conn);
+   return fd;
+ }
+ 
