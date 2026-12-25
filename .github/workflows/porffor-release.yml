@@ -48,9 +48,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           version=$(node -p 'require("./work/paseo/packages/server/package.json").version')
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          # A turbopaseo release may be newer than the Paseo version it packages.
-          test "$(printf '%s\n' "$GITHUB_REF_NAME" "v$version" | sort -V | tail -n1)" = "$GITHUB_REF_NAME"
+          # A -N suffix marks a rebuild of the same Paseo version.
+          [[ "$GITHUB_REF_NAME" =~ ^"v$version"(-[1-9][0-9]*)?$ ]]
       - name: Install native build dependencies
         run: |
           sudo apt-get update
@@ -165,4 +164,4 @@ jobs:
           archive=${archives[0]}
           sha256sum --check "$archive.sha256" tp-linux-x64.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes "$archive" "$archive.sha256" tp-linux-x64 tp-linux-x64.sha256
+            --verify-tag --latest --generate-notes "$archive" "$archive.sha256" tp-linux-x64 tp-linux-x64.sha256

@@ -94,7 +94,7 @@ The [release workflow](https://github.com/maci0/turbopaseo/actions/runs/51597967
 passes on Ubuntu 24.04. Its first run failed because Porffor's TLS and UDP code needed
 OpenSSL 3.3 and libuv 1.49; compiler patch 08 now covers both.
 
-Later testing found three faults in the published v0.22.4 archive, fixed in v0.23.0:
+Later testing found three faults in the published v0.22.4 archive, fixed in v0.22.4-1:
 
 - `fs.watch` re-read every watched folder 20 times a second. With a 693-folder
   repository open, the daemon used about a full core. With 1,063 folders, watcher setup
