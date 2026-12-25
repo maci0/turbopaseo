@@ -1,0 +1,613 @@
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index dce177d..6e78146 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -3710,7 +3710,7 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+     };
+     const setBuiltin = scope.strict ? '__Porffor_object_setStrict' : '__Porffor_object_set';
+ 
+-    if (globalThisName) {
++    if (globalThisName && !lazyGlobals.has(globalThisName)) {
+       // globalThis.x writes both the global binding and the object property
+       const declared = globals[globalThisName]?.metadata?.kind === 'var';
+       allocVar(scope, globalThisName, true);
+@@ -6786,15 +6786,20 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
+ };
+ 
+ // each module's top level becomes an init function in its unit, unitless statements stay in #main
+-const isNoopModuleInit = group => group.every(x => x.type === 'VariableDeclaration' && x.kind === 'var' &&
+-  x.declarations.every(d => d.id.type === 'Identifier' && d.init == null && !d.id._boxed && !d.id._tdzCheck && !d.id._withs));
++const isNoopModuleInit = group => group.every(x => x.type === 'VariableDeclaration' && (
++  (x.kind === 'var' && x.declarations.every(d => d.id.type === 'Identifier' && d.init == null && !d.id._boxed && !d.id._tdzCheck && !d.id._withs)) ||
++  (x.kind === 'const' && x.declarations.every(d => d.id.type === 'Identifier' && d.id._noTdz && !d.id._boxed && !d.id._tdzCheck && !d.id._withs))
++));
+ 
+ const generateModules = (scope, body) => {
+   let unit = null, group = [];
+   const flush = () => {
+     if (group.length === 0) return;
+     if (isNoopModuleInit(group)) {
++      const prevUnit = scope.unit;
++      scope.unit = unit;
+       for (const x of group) genStmt(scope, x);
++      scope.unit = prevUnit;
+       group = [];
+       return;
+     }
+@@ -6953,11 +6958,12 @@ const inferDirectCallParamTypes = root => {
+   }
+ };
+ 
+-let globals, funcs, funcsByIndex, funcIndex, funcNameCollisions, currentFuncIndex, depth, data, dataUnits, dataKeys, dataCache, modular, rawHead, linkLibs, builtinGlobalInits, includedBuiltinGlobalInits, usedTypes, globalInfer, builtinFuncs, builtinVars, builtinPrototypeFuncs, builtinStaticFuncs, builtinPrototypeGetters, builtinPrototypeObjectGetters, topLevelFunc;
++let globals, funcs, funcsByIndex, funcIndex, funcNameCollisions, currentFuncIndex, depth, data, dataUnits, dataKeys, dataCache, modular, rawHead, linkLibs, builtinGlobalInits, includedBuiltinGlobalInits, usedTypes, globalInfer, builtinFuncs, builtinVars, builtinPrototypeFuncs, builtinStaticFuncs, builtinPrototypeGetters, builtinPrototypeObjectGetters, topLevelFunc, lazyGlobals;
+ 
+ export default (program, opts = {}) => {
+   const entryName = opts.entryName ?? '#main';
+   globals = Object.create(null);
++  lazyGlobals = new Set(program._lazyGlobals ?? []);
+   funcs = []; funcsByIndex = [];
+   funcIndex = Object.create(null);
+   funcNameCollisions = Object.create(null);
+@@ -7021,8 +7027,8 @@ export default (program, opts = {}) => {
+ 
+   // a user top-level decl shadowing a builtin name disables the object hack for it:
+   // its member accesses are real property accesses
++  const userDecls = new Set();
+   {
+-    const userDecls = new Set();
+     for (const x of program.body) {
+       if (x.type === 'FunctionDeclaration' || x.type === 'ClassDeclaration') {
+         if (x.id?.name) userDecls.add(x.id.name);
+@@ -7047,7 +7053,59 @@ export default (program, opts = {}) => {
+       const hookObject = polyfill.find(x => x.expression?.left?.name === '$IntlHooks$').expression.right;
+       hookObject.properties = hookObject.properties.filter(x => hooks.has(x.key.name));
+     }
+-    for (const x of polyfill) { x._polyfill = true; if (program._units) x._unit = 'intl'; }
++    if (!program._usesTemporal && !userDecls.has('Intl')) {
++      const renameIntl = (node, parent, key) => {
++        if (!node || typeof node !== 'object') return;
++        if (Array.isArray(node)) { for (const x of node) renameIntl(x, node, null); return; }
++        if (node.type === 'Identifier' && node.name === 'Intl') {
++          const isPropKey = (parent?.type === 'MemberExpression' && !parent.computed && key === 'property') ||
++            ((parent?.type === 'Property' || parent?.type === 'MethodDefinition') && !parent.computed && key === 'key');
++          if (!isPropKey) node.name = 'I$Intl';
++          return;
++        }
++        for (const k in node) if (k[0] !== '_' && k !== 'start' && k !== 'end') renameIntl(node[k], node, k);
++      };
++      renameIntl(polyfill, null, null);
++      const isPureFunc = x => x.type === 'VariableDeclaration' && x.kind === 'const' &&
++        x.declarations.every(d => d.id.type === 'Identifier' && (d.init?.type === 'FunctionExpression' || d.init?.type === 'ArrowFunctionExpression'));
++      const declNames = [], kept = [], initStmts = [];
++      for (const x of polyfill) {
++        if (x.type === 'FunctionDeclaration') {
++          if (x.id.name.includes('_prototype_')) {
++            const at = x.body.body[0]?.directive || x.body.body[0]?.expression?.value === 'use strict' ? 1 : 0;
++            x.body.body.splice(at, 0, { type: 'ExpressionStatement', expression: { type: 'CallExpression', optional: false, callee: { type: 'Identifier', name: 'I$init' }, arguments: [] } });
++          }
++          kept.push(x);
++          continue;
++        }
++        if (isPureFunc(x)) {
++          for (const d of x.declarations) d.id._noTdz = true;
++          kept.push(x);
++          continue;
++        }
++        if (x.type === 'VariableDeclaration') {
++          for (const d of x.declarations) {
++            if (d.id.type === 'Identifier') {
++              declNames.push(d.id.name);
++              if (d.init) initStmts.push({ type: 'ExpressionStatement', expression: { type: 'AssignmentExpression', operator: '=', left: { type: 'Identifier', name: d.id.name }, right: d.init } });
++            } else {
++              initStmts.push(x);
++            }
++          }
++          continue;
++        }
++        initStmts.push(x);
++      }
++      const wrapper = parse(`var I$inited; function I$init() { if (I$inited) return; I$inited = 1; } Object.defineProperty(globalThis, 'Intl', { get() { I$init(); Object.defineProperty(globalThis, 'Intl', { value: I$Intl, writable: true, enumerable: false, configurable: true }); return I$Intl; }, set(v) { Object.defineProperty(globalThis, 'Intl', { value: v, writable: true, enumerable: false, configurable: true }); }, enumerable: false, configurable: true });`).body;
++      wrapper[1].body.body.push(...initStmts);
++      const varDecls = declNames.length > 0 ? [ { type: 'VariableDeclaration', kind: 'var', declarations: declNames.map(n => ({ type: 'VariableDeclarator', id: { type: 'Identifier', name: n }, init: null })) } ] : [];
++      for (const x of [ ...varDecls, wrapper[0], wrapper[1] ]) { x._polyfill = false; if (program._units) x._unit = 'intl'; }
++      for (const x of [ ...kept, wrapper[2] ]) { x._polyfill = true; if (program._units) x._unit = 'intl'; }
++      polyfill = [ ...varDecls, ...kept, ...wrapper ];
++      lazyGlobals.add('Intl');
++    } else {
++      for (const x of polyfill) { x._polyfill = true; if (program._units) x._unit = 'intl'; }
++    }
+     // its replacements of builtin prototype methods are methods: not constructors, no prototype
+     for (const x of polyfill) if (x.type === 'FunctionDeclaration' && x.id.name.includes('_prototype_')) x._builtinShadow = true;
+     program.body = polyfill.concat(program.body);
+@@ -7062,7 +7120,7 @@ export default (program, opts = {}) => {
+   preludeGlobals = new Map();
+   moduleVars = new Set();
+   for (const x of program.body) {
+-    if (x._unit == null && !x._polyfill) continue;
++    if (x._unit == null && x._polyfill == null) continue;
+     const names = x.type === 'VariableDeclaration' ? x.declarations.flatMap(d => patternNames(d.id, [])) : x.id ? [ x.id.name ] : [];
+     for (const name of names) preludeGlobals.set(name, !!x._polyfill);
+     if (x._unit != null && x.type === 'VariableDeclaration') for (const name of names) moduleVars.add(name);
+diff --git a/compiler/modules.js b/compiler/modules.js
+index ca491e9..685332b 100644
+--- a/compiler/modules.js
++++ b/compiler/modules.js
+@@ -1680,7 +1680,11 @@ export default (entrySource, entryFile, opts = {}) => {
+   renamePending();
+ 
+   // free node globals (process, Buffer, ...) in user code get a prelude installing them first
++  // globals that stay eager: needed immediately, shadow engine builtins, or register startup hooks
++  const EAGER_GLOBALS = new Set([ 'process', 'Buffer', 'global', 'navigator', 'atob', 'btoa', 'performance', 'gc', 'process.send', 'process.channel', 'process.connected', 'process.disconnect' ]);
+   const globals = Prefs.exposeGc ? { ...opts.runtimeGlobals, gc: [ 'internal/host', 'gc' ] } : opts.runtimeGlobals;
++  let globalsMod = null;
++  const lazyGlobalsList = [], lazyGlobalNames = new Set();
+   if (runtime && globals) {
+     const names = new Set(Object.keys(globals)), used = new Set();
+     for (const mod of modules.values()) if (!mod.file.startsWith(RUNTIME_ROOT)) usedNames(mod.body, names, used);
+@@ -1690,12 +1694,18 @@ export default (entrySource, entryFile, opts = {}) => {
+       // dotted names (process.send) assign into globals, which are defined first
+       for (const name of [ ...used ].sort((a, b) => a.includes('.') - b.includes('.'))) {
+         const [ spec, exported, enumerable = false ] = globals[name];
+-        const local = '$' + name.replace('.', '$');
+-        // the globalThis.x assignment also binds free references, over engine builtins of the same name (atob, performance)
+-        src += `import { ${exported} as ${local} } from 'node:${spec}';\n` + (name.includes('.') ? `${name} = ${local};\n` :
+-          `Object.defineProperty(globalThis, '${name}', { value: ${local}, writable: true, enumerable: ${enumerable}, configurable: true });\nglobalThis.${name} = ${local};\n`);
++        if (EAGER_GLOBALS.has(name)) {
++          const local = '$' + name.replace('.', '$');
++          // the globalThis.x assignment also binds free references, over engine builtins of the same name (atob, performance)
++          src += `import { ${exported} as ${local} } from 'node:${spec}';\n` + (name.includes('.') ? `${name} = ${local};\n` :
++            `Object.defineProperty(globalThis, '${name}', { value: ${local}, writable: true, enumerable: ${enumerable}, configurable: true });\nglobalThis.${name} = ${local};\n`);
++        } else {
++          lazyGlobalsList.push({ name, spec, exported, enumerable });
++        }
+       }
+-      entryMod.deps.unshift(load(RUNTIME_ROOT + '/node/internal/globals.js', src));
++      globalsMod = load(RUNTIME_ROOT + '/node/internal/globals.js', src);
++      for (const g of lazyGlobalsList) g.dep = dep(globalsMod, { source: literal('node:' + g.spec) }, false, 'deferred');
++      entryMod.deps.unshift(globalsMod);
+       renamePending();
+     }
+   }
+@@ -1773,11 +1783,75 @@ export default (entrySource, entryFile, opts = {}) => {
+   for (const mod of modules.values()) if (mod.cjsDeps) for (const d of mod.cjsDeps) if (inPlace(d)) d.required = true;
+ 
+   visitPost(entryMod);
++  // already-eager global modules must run before globalsMod binds their exports
++  if (globalsMod && lazyGlobalsList.some(g => g.dep.ordered && !globalsMod.deps.includes(g.dep))) {
++    for (const g of lazyGlobalsList) if (g.dep.ordered && !globalsMod.deps.includes(g.dep)) globalsMod.deps.push(g.dep);
++    order.length = 0;
++    for (const mod of modules.values()) mod.ordered = mod.depsVisited = false;
++    visitPost(entryMod);
++  }
+   for (const mod of order) if (mod.linkError) throw new SyntaxError(mod.linkError);
+   const eagerCount = order.length;
+   for (const mod of modules.values()) if (mod.dynamic || mod.deferred || mod.required) visitPost(mod);
+   for (let i = eagerCount; i < order.length; i++) order[i].lazy = true;
+   for (const [ site, d ] of requireSites) if (!d.lazy) site.expressions.shift();
++  if (globalsMod && lazyGlobalsList.length > 0) {
++    const defineProp = (target, prop, props) => ({
++      type: 'ExpressionStatement',
++      expression: {
++        type: 'CallExpression', optional: false,
++        callee: member(ident('Object'), 'defineProperty'),
++        arguments: [ target, literal(prop), { type: 'ObjectExpression', properties: props } ]
++      }
++    });
++    for (const { name, dep: d, exported, enumerable } of lazyGlobalsList) {
++      const r = resolveExport(d, exported);
++      if (!r) continue;
++      const dot = name.indexOf('.');
++      const target = () => dot === -1 ? ident('globalThis') : ident(name.slice(0, dot));
++      const prop = dot === -1 ? name : name.slice(dot + 1);
++      if (d.lazy) {
++        if (dot === -1) lazyGlobalNames.add(name);
++        const dataDesc = val => [
++          property(ident('value'), val),
++          property(ident('writable'), literal(true)),
++          property(ident('enumerable'), literal(enumerable)),
++          property(ident('configurable'), literal(true))
++        ];
++        globalsMod.body.push(defineProp(target(), prop, [
++          property(ident('get'), {
++            type: 'FunctionExpression', id: null, params: [], async: false, generator: false, expression: false,
++            body: { type: 'BlockStatement', body: [
++              { type: 'ExpressionStatement', expression: call(`#eval#m${d.id}`) },
++              varDecl('const', '#v', exportExpr(r)),
++              defineProp(target(), prop, dataDesc(ident('#v'))),
++              { type: 'ReturnStatement', argument: ident('#v') }
++            ] }
++          }),
++          property(ident('set'), {
++            type: 'FunctionExpression', id: null, params: [ ident('#v') ], async: false, generator: false, expression: false,
++            body: { type: 'BlockStatement', body: [
++              defineProp(target(), prop, dataDesc(ident('#v')))
++            ] }
++          }),
++          property(ident('enumerable'), literal(enumerable)),
++          property(ident('configurable'), literal(true))
++        ]));
++      } else if (dot !== -1) {
++        globalsMod.body.push({ type: 'ExpressionStatement', expression: assign(member(target(), prop), exportExpr(r)) });
++      } else {
++        globalsMod.body.push(
++          defineProp(ident('globalThis'), prop, [
++            property(ident('value'), exportExpr(r)),
++            property(ident('writable'), literal(true)),
++            property(ident('enumerable'), literal(enumerable)),
++            property(ident('configurable'), literal(true))
++          ]),
++          { type: 'ExpressionStatement', expression: assign(member(ident('globalThis'), prop), exportExpr(r)) }
++        );
++      }
++    }
++  }
+ 
+   // top-level await anywhere in a lazy module's graph makes its evaluation async
+   const lazyAsync = (mod, seen = new Set()) => {
+@@ -1856,7 +1930,11 @@ export default (entrySource, entryFile, opts = {}) => {
+     const names = [], hoisted = [], consts = [], stmts = [];
+     for (const x of mod.body) {
+       if (x.type === 'FunctionDeclaration') { hoisted.push(x); continue; }
+-      if (mod.esm && constFunc(x)) { consts.push(x); continue; }
++      if (mod.esm && constFunc(x)) {
++        for (const d of x.declarations) d.id._noTdz = true;
++        consts.push(x);
++        continue;
++      }
+       if (x.type === 'ClassDeclaration') {
+         names.push(x.id.name);
+         stmts.push(assign(ident(x.id.name), { ...x, type: 'ClassExpression' }));
+@@ -2243,7 +2321,7 @@ export default (entrySource, entryFile, opts = {}) => {
+     // runtime setup of a member (X.y = f) waits for y to be read, of a binding (Object.defineProperty(X, ...)) for X
+     const e = runtimeUnits.has(unit) && x.type === 'ExpressionStatement' ? x.expression : null;
+     // the node globals prelude installs each x (defineProperty(globalThis, 'x', ...), globalThis.x = ...) once x is read
+-    const installed = unit === globalsUnit && e ? (e.type === 'CallExpression' ? e.arguments[1]?.value : e.left?.object?.name === 'globalThis' ? e.left.property.name : null) : null;
++    const installed = unit === globalsUnit && e ? (e.type === 'CallExpression' && e.arguments[0]?.name === 'globalThis' ? e.arguments[1]?.value : e.left?.object?.name === 'globalThis' ? e.left.property.name : null) : null;
+     if (installed && !liveGlobals.has(installed)) return wait(waitingGlobals, installed, { node: x, unit, stmt: true });
+     if (e?.type === 'AssignmentExpression' && e.operator === '=' && e.left.type === 'MemberExpression' && (!e.left.computed || pure(e.left.property, src) || dottedPath(e.left.property)) &&
+       (pure(e.right, src) || (protoOf(e.right.object) && !e.right.computed))) {
+@@ -2301,6 +2379,7 @@ export default (entrySource, entryFile, opts = {}) => {
+   return {
+     type: 'Program', sourceType: opts.script ? 'script' : 'module', body,
+     _ts: anyTs,
+-    _units: order.map(mod => ({ id: mod.id, name: mod.rel }))
++    _units: order.map(mod => ({ id: mod.id, name: mod.rel })),
++    _lazyGlobals: lazyGlobalNames
+   };
+ };
+diff --git a/compiler/semantic.js b/compiler/semantic.js
+index 8b5e0f8..09522c8 100644
+--- a/compiler/semantic.js
++++ b/compiler/semantic.js
+@@ -805,7 +805,7 @@ const annotate = (node, parent = null, key = null) => {
+           // read before its lexical declaration in the same func
+           if (variable.func === currentFunc && !inEval && classFieldInitializerFunc !== currentFunc && variable.unit === unit && beforeInit) node._tdz = true;
+           // closures can run before a top-level let/const is initialized, hoisted functions at any time
+-          if (variable.func !== currentFunc && variable.scope.type === 'Program' && unit == null && !globalThis.precompile &&
++          if (variable.func !== currentFunc && variable.scope.type === 'Program' && unit == null && !globalThis.precompile && !variable.node._noTdz &&
+             (beforeInit || scopes[scopes.lastFuncs[1]].type === 'FunctionDeclaration')) node._tdzCheck = variable.node._tdzCheck = true;
+         }
+         variable.node._refs = (variable.node._refs ?? 0) + 1;
+diff --git a/runtime/node/fs.js b/runtime/node/fs.js
+index 0f916b5..6c346e5 100644
+--- a/runtime/node/fs.js
++++ b/runtime/node/fs.js
+@@ -7,8 +7,8 @@ import * as binding from './internal/fs/binding.js';
+ import { constants, Dirent, Stats, getOptions, getValidatedPath } from './internal/fs/utils.js';
+ import { ReadStream, WriteStream } from './internal/fs/streams.js';
+ import { watch, watchFile, unwatchFile } from './internal/fs/watchers.js';
+-import { createInterface } from './readline.js';
+-import { Blob } from './internal/blob.js';
++import defer * as readline from './readline.js';
++import defer * as blob from './internal/blob.js';
+ import { GLOBSTAR, parseGlob, matchGlob, matchSegment } from './internal/glob.js';
+ 
+ export { constants, Dirent, Stats, ReadStream, WriteStream, watch, watchFile, unwatchFile };
+@@ -616,9 +616,9 @@ export const opendirSync = (path, options) => {
+   return new Dir(path, dirents(path, binding.readdir(path, getOptions(options).encoding)));
+ };
+ 
+-export const openAsBlobSync = (path, options) => new Blob([ readFileSync(path) ], { type: options?.type });
++export const openAsBlobSync = (path, options) => new blob.Blob([ readFileSync(path) ], { type: options?.type });
+ 
+-export const openAsBlob = (path, options) => promises.readFile(getValidatedPath(path)).then(data => new Blob([ data ], { type: options?.type }));
++export const openAsBlob = (path, options) => promises.readFile(getValidatedPath(path)).then(data => new blob.Blob([ data ], { type: options?.type }));
+ 
+ // ** skips dot names and symlinks
+ const globPattern = (segments, cwd, excluded, found) => {
+@@ -783,7 +783,7 @@ class FileHandle {
+   }
+ 
+   readLines(options) {
+-    return createInterface({ input: this.createReadStream(options), crlfDelay: Infinity });
++    return readline.createInterface({ input: this.createReadStream(options), crlfDelay: Infinity });
+   }
+ 
+   readFile(options) {
+diff --git a/runtime/node/internal/host.js b/runtime/node/internal/host.js
+index efcdfd2..31cc876 100644
+--- a/runtime/node/internal/host.js
++++ b/runtime/node/internal/host.js
+@@ -31,3 +31,24 @@ export const cwd = () => source();
+ export const gc = () => {
+   Porffor.c`porf_gc_collect(0);`;
+ };
++
++export const global = globalThis;
++
++const cpuCount = () => {
++  let out = 0;
++  Porffor.c`${out} = sysconf(_SC_NPROCESSORS_ONLN);`;
++  return out;
++};
++
++// node's navigator is the global one, extended lazily
++const nav = navigator;
++export { nav as navigator };
++Object.defineProperty(nav, 'hardwareConcurrency', {
++  get() {
++    const v = cpuCount();
++    Object.defineProperty(nav, 'hardwareConcurrency', { value: v, enumerable: true, configurable: true });
++    return v;
++  },
++  enumerable: true,
++  configurable: true
++});
+diff --git a/runtime/node/internal/stdin.js b/runtime/node/internal/stdin.js
+index b0d6ffa..539f7d7 100644
+--- a/runtime/node/internal/stdin.js
++++ b/runtime/node/internal/stdin.js
+@@ -1,13 +1,13 @@
+ // a tty, pipe or socket stdin streams through libuv, a file stays process.js's
+-import process from '../process.js';
++import { _fileStdin } from '../process.js';
+ import { Socket } from '../net.js';
+ import { ReadStream } from '../tty.js';
+ import * as uv from './uv.js';
+ 
+ const type = uv.guessHandle(0);
+-export const stdin = type === 'TTY' ? new ReadStream(0) : type === 'PIPE' || type === 'TCP' ? new Socket({ fd: 0, readable: true, writable: false }) : process.stdin;
++export const stdin = type === 'TTY' ? new ReadStream(0) : type === 'PIPE' || type === 'TCP' ? new Socket({ fd: 0, readable: true, writable: false }) : _fileStdin;
+ 
+-if (stdin !== process.stdin) {
++if (stdin !== _fileStdin) {
+   // like node, an unread stdin doesn't keep the process alive
+   const stop = () => {
+     uv.readStop(stdin._handle);
+diff --git a/runtime/node/internal/uv.js b/runtime/node/internal/uv.js
+index cc822fe..d9bd5c1 100644
+--- a/runtime/node/internal/uv.js
++++ b/runtime/node/internal/uv.js
+@@ -55,6 +55,16 @@ static uv_timer_t porf_uv_wake;
+ static i32 porf_uv_signal_count, porf_uv_watch_count;
+ static char *porf_uv_buf;
+ 
++static uv_loop_t *porf_uv_ensure(void) {
++  if (!porf_uv_loop) {
++    porf_uv_loop = uv_default_loop();
++    porf_uv_buf = malloc(65536);
++    uv_timer_init(porf_uv_loop, &porf_uv_wake);
++    uv_unref((uv_handle_t*)&porf_uv_wake);
++  }
++  return porf_uv_loop;
++}
++
+ #define PORF_UV_ID(x) ((porf_uv_handle*)(x))->id
+ #define PORF_UV_H(v) ((porf_uv_handle*)(u64)porf_jv_val((v)))
+ 
+@@ -193,7 +203,7 @@ static i32 porf_uv_queue(i32 id, void (*run)(void*), void *arg) {
+   w->id = id;
+   w->run = run;
+   w->arg = arg;
+-  i32 err = uv_queue_work(porf_uv_loop, &w->req, porf_uv_work_run, porf_uv_work_cb);
++  i32 err = uv_queue_work(porf_uv_ensure(), &w->req, porf_uv_work_run, porf_uv_work_cb);
+   if (err) free(w);
+   return err;
+ }
+@@ -404,7 +414,7 @@ static i32 porf_uv_posix_spawn(porf_uv_handle *h, const char *file, char **args,
+   h->spawn_state = 1;
+   h->spawn_pid = child;
+   h->spawn_pidfd = pfd;
+-  uv_poll_init(porf_uv_loop, &h->h.poll, pfd);
++  uv_poll_init(porf_uv_ensure(), &h->h.poll, pfd);
+   uv_poll_start(&h->h.poll, UV_READABLE, porf_uv_pspawn_poll_cb);
+   *pid = (i32)child;
+   return 0;
+@@ -462,7 +472,7 @@ static i32 porf_uv_spawn(porf_uv_handle *h, const char *file, char **args, char
+   // output written before the spawn comes before the child's
+   fflush(stdout);
+   fflush(stderr);
+-  const i32 err = uv_spawn(porf_uv_loop, &h->h.process, &o);
++  const i32 err = uv_spawn(porf_uv_ensure(), &h->h.process, &o);
+   *pid = err ? 0 : uv_process_get_pid(&h->h.process);
+   free(stdio);
+   return err;
+@@ -476,14 +486,6 @@ static i32 porf_uv_sockaddr(jsval host, f64 port, struct sockaddr_storage *addr)
+ }
+ `;
+ 
+-const init = () => {
+-  Porffor.c`porf_uv_loop = uv_default_loop();
+-porf_uv_buf = malloc(65536);
+-uv_timer_init(porf_uv_loop, &porf_uv_wake);
+-uv_unref((uv_handle_t*)&porf_uv_wake);`;
+-};
+-init();
+-
+ export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, RECV = 10, SEND = 11, SIGNAL = 12, FS_EVENT = 13;
+ export const EOF = -4095;
+ export const [ ETIMEDOUT, EADDRINUSE, EBADF, EINVAL ] = (() => {
+@@ -549,7 +551,7 @@ export const startSignal = (signum, callback) => {
+   let handle = 0, status = 0;
+   Porffor.c`{
+   porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
+-  i32 err = uv_signal_init(porf_uv_loop, &h->h.signal);
++  i32 err = uv_signal_init(porf_uv_ensure(), &h->h.signal);
+   if (err) {
+     free(h);
+   } else {
+@@ -582,7 +584,7 @@ export const startWatch = (path, callback) => {
+   let handle = 0, status = 0;
+   Porffor.c`{
+   porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
+-  i32 err = uv_fs_event_init(porf_uv_loop, &h->h.fs_event);
++  i32 err = uv_fs_event_init(porf_uv_ensure(), &h->h.fs_event);
+   if (err) {
+     free(h);
+   } else {
+@@ -633,8 +635,8 @@ const pollEvents = () => {
+ 
+ // wait for i/o, at most timeout ms (-1 forever)
+ const poll = timeout => {
+-  Porffor.c`if (!uv_loop_alive(porf_uv_loop)) {
+-  if (porf_uv_signal_count + porf_uv_watch_count > 0 && porf_jv_val(${timeout}) >= 0) {
++  Porffor.c`if (!porf_uv_loop || !uv_loop_alive(porf_uv_loop)) {
++  if (porf_uv_loop && porf_uv_signal_count + porf_uv_watch_count > 0 && porf_jv_val(${timeout}) >= 0) {
+     // a js timer keeps the process alive here, signals and file events must still wake it
+     uv_update_time(porf_uv_loop);
+     uv_timer_start(&porf_uv_wake, porf_uv_noop, (u64)ceil(porf_jv_val(${timeout})), 0);
+@@ -672,7 +674,7 @@ else {
+ 
+ const alive = () => {
+   let out = 0;
+-  Porffor.c`${out} = uv_loop_alive(porf_uv_loop) || porf_uv_next < porf_uv_count;`;
++  Porffor.c`${out} = (porf_uv_loop && uv_loop_alive(porf_uv_loop)) || porf_uv_next < porf_uv_count;`;
+   return out !== 0;
+ };
+ 
+@@ -727,7 +729,7 @@ export const tcpNew = id => {
+   let p = 0;
+   Porffor.c`{
+   porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
+-  uv_tcp_init(porf_uv_loop, &h->h.tcp);
++  uv_tcp_init(porf_uv_ensure(), &h->h.tcp);
+   ${p} = (f64)(u64)h;
+ }`;
+   return p;
+@@ -737,7 +739,7 @@ export const pipeNew = (id, ipc) => {
+   let p = 0;
+   Porffor.c`{
+   porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
+-  uv_pipe_init(porf_uv_loop, &h->h.pipe, (i32)porf_jv_val(${ipc}));
++  uv_pipe_init(porf_uv_ensure(), &h->h.pipe, (i32)porf_jv_val(${ipc}));
+   ${p} = (f64)(u64)h;
+ }`;
+   return p;
+@@ -1017,7 +1019,7 @@ export const getaddrinfo = (id, host, family, flags) => {
+   hints.ai_socktype = SOCK_STREAM;
+   hints.ai_flags = porf_jv_val(${flags}) == 1024 ? AI_ADDRCONFIG : 0;
+   char *s = porf_node_bytes(${host}, NULL);
+-  ${err} = uv_getaddrinfo(porf_uv_loop, &d->req, porf_uv_dns_cb, s, NULL, &hints);
++  ${err} = uv_getaddrinfo(porf_uv_ensure(), &d->req, porf_uv_dns_cb, s, NULL, &hints);
+   free(s);
+   if (${err}) free(d);
+ }`;
+@@ -1060,7 +1062,7 @@ export const udpNew = id => {
+   let p = 0;
+   Porffor.c`{
+   porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
+-  uv_udp_init(porf_uv_loop, &h->h.udp);
++  uv_udp_init(porf_uv_ensure(), &h->h.udp);
+   ${p} = (f64)(u64)h;
+ }`;
+   return p;
+diff --git a/runtime/node/internal/uws.js b/runtime/node/internal/uws.js
+index 56e6c04..3a63556 100644
+--- a/runtime/node/internal/uws.js
++++ b/runtime/node/internal/uws.js
+@@ -192,7 +192,7 @@ export const createApp = (bufferBodies, server, ssl = false) => {
+   let id = 0;
+   Porffor.c`{
+   const int want = (int)porf_jv_val(${bufferBodies});
+-  const int app = porf_uws_app_new(porf_uv_loop, want, (int)porf_jv_val(${ssl}));
++  const int app = porf_uws_app_new(porf_uv_ensure(), want, (int)porf_jv_val(${ssl}));
+   if (app >= porf_uws_want_host_cap) {
+     const int next = app < 8 ? 8 : (app + 1) * 2;
+     porf_uws_want_host = realloc(porf_uws_want_host, (size_t)next);
+diff --git a/runtime/node/internal/web.js b/runtime/node/internal/web.js
+index 6e9bb52..21f359e 100644
+--- a/runtime/node/internal/web.js
++++ b/runtime/node/internal/web.js
+@@ -3,19 +3,7 @@ import { DOMException, isDOMException } from './domexception.js';
+ import { Blob, cloneBlob } from './blob.js';
+ import { validateFunction } from './validators.js';
+ 
+-export const global = globalThis;
+-
+-const nav = navigator;
+-
+-const cpuCount = () => {
+-  let out = 0;
+-  Porffor.c`${out} = sysconf(_SC_NPROCESSORS_ONLN);`;
+-  return out;
+-};
+-
+-// node's navigator is the global one, extended
+-export { nav as navigator };
+-Object.defineProperty(nav, 'hardwareConcurrency', { value: cpuCount(), enumerable: true });
++export { global, navigator } from './host.js';
+ 
+ const resolved = Promise.resolve();
+ export const queueMicrotask = callback => {
+diff --git a/runtime/node/perf_hooks.js b/runtime/node/perf_hooks.js
+index e3eb158..39ba296 100644
+--- a/runtime/node/perf_hooks.js
++++ b/runtime/node/perf_hooks.js
+@@ -1,6 +1,6 @@
+ import { clearInterval, setImmediate, setInterval } from './timers.js';
+ import { DOMException } from './internal/domexception.js';
+-import { structuredClone } from './internal/web.js';
++import defer * as web from './internal/web.js';
+ import { codedError, errIllegalConstructor } from './internal/errors.js';
+ import { validateFunction } from './internal/validators.js';
+ 
+@@ -56,7 +56,7 @@ export class PerformanceEntry {
+ 
+ export class PerformanceMark extends PerformanceEntry {
+   constructor(name, options = undefined) {
+-    super(kConstruct, `${name}`, 'mark', options?.startTime ?? perf.now(), 0, options?.detail == null ? null : structuredClone(options.detail));
++    super(kConstruct, `${name}`, 'mark', options?.startTime ?? perf.now(), 0, options?.detail == null ? null : web.structuredClone(options.detail));
+   }
+ }
+ 
+@@ -192,7 +192,7 @@ Object.assign(perf, {
+   measure: (name, startOrOptions, endMark) => {
+     const [ start, duration ] = measureRange(startOrOptions, endMark);
+     const detail = startOrOptions?.detail;
+-    const entry = new PerformanceMeasure(kConstruct, `${name}`, start, duration, detail == null ? null : structuredClone(detail));
++    const entry = new PerformanceMeasure(kConstruct, `${name}`, start, duration, detail == null ? null : web.structuredClone(detail));
+     measures.push(entry);
+     enqueue(entry);
+     return entry;
+diff --git a/runtime/node/process.js b/runtime/node/process.js
+index 924ba33..dfa60a4 100644
+--- a/runtime/node/process.js
++++ b/runtime/node/process.js
+@@ -633,4 +633,5 @@ onExit(() => {
+   if (process.exitCode) process.reallyExit(Number(process.exitCode));
+ });
+ 
++export { stdin as _fileStdin };
+ export default process;
+diff --git a/runtime/node/sources.js b/runtime/node/sources.js
+index 940942a..aa9efa1 100644
+--- a/runtime/node/sources.js
++++ b/runtime/node/sources.js
+@@ -214,8 +214,8 @@ export default {
+ export const globals = {
+   process: [ 'process', 'default' ],
+   Buffer: [ 'buffer', 'Buffer' ],
+-  global: [ 'internal/web', 'global', true ],
+-  navigator: [ 'internal/web', 'navigator' ],
++  global: [ 'internal/host', 'global', true ],
++  navigator: [ 'internal/host', 'navigator' ],
+   setTimeout: [ 'timers', 'setTimeout', true ],
+   setInterval: [ 'timers', 'setInterval', true ],
+   setImmediate: [ 'timers', 'setImmediate', true ],
+@@ -269,5 +269,5 @@ export const globals = {
+   'process.channel': [ 'internal/ipc-child', 'channel' ],
+   'process.connected': [ 'internal/ipc-child', 'connected' ],
+   'process.disconnect': [ 'internal/ipc-child', 'disconnect' ],
+-  'process.stdin': [ 'internal/stdin', 'stdin' ]
++  'process.stdin': [ 'internal/stdin', 'stdin', true ]
+ };

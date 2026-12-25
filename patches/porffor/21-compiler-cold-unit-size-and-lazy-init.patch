@@ -34,7 +34,7 @@ index 3f48912..40516fc 100644
 +        // polyfill and large cold third-party/AOT units: optimize for size over speed
 +        const coldOz = String(Prefs.O ?? 3) === '0'
 +          ? '*/porf_temporal.c|*/porf_tz.c|*/porf_intl.c'
-+          : '*/porf_temporal.c|*/porf_tz.c|*/porf_intl.c|*ws-outbound*|*claude-agent-sdk*|*packages_highlight_dist_*|*lezer*|*codemirror*|*modelcontextprotocol*|*agentclientprotocol*|*node_modules_zod_*|*node_modules_ajv*|*node_modules_openai_*|*node_modules_parse5*';
++          : '*/porf_temporal.c|*/porf_tz.c|*/porf_intl.c|*ws-outbound*|*claude-agent-sdk*|*packages_highlight_dist_*|*lezer*|*codemirror*|*modelcontextprotocol*|*agentclientprotocol*|*node_modules_zod_v3_*|*node_modules_zod_v4_locales_*|*node_modules_zod_v4_mini_*|*node_modules_zod_v4-mini_*|*node_modules_zod_*json-schema*|*node_modules_ajv*|*node_modules_openai_*|*node_modules_parse5*';
 +        const job = 'case "$0" in *.cpp) exec ' + cxx + ' "$0" -o "${0%.cpp}.o";; ' + coldOz + ') exec ' + cc + ' -Oz "$0" -o "${0%.c}.o";; *) exec ' + cc + ' "$0" -o "${0%.c}.o";; esac';
          const stampFile = `${buildDir}/flags`;
          let stale = !fs.existsSync(stampFile) || fs.readFileSync(stampFile, 'utf8') !== job;
