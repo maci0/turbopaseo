@@ -111,10 +111,27 @@ daemon lifecycle/signals, password auth, owner Unix socket HTTP/WS, built-in plu
 (0.00% idle CPU on 930 dirs), terminals across restart, HTTP/WS/Brotli assets,
 `directory_suggestions_request`, SQLite persistence, speech worker shutdown, and `tp`.
 Subschema `$id`, `$anchor`, and relative `$ref` resolution in `json-schema-validator.ts`
-is fixed for `v0.22.4-2` (79/79 assertions match `ajv`). Remaining minor differences:
-raw malformed HTTP requests hang under uWebSockets instead of returning `400 Bad Request`,
-Porffor omits JS stack traces and uses shorter `JSON.parse` error text on CLI errors, and
-the WAL checkpointer warning includes the build host path.
+is fixed for `v0.22.4-2` (79/79 assertions match `ajv`). Deeper parity testing (git
+binary/large/rename/delete/empty repo, WS multi-client/ping/128 KB payload, HTTP methods
+and path traversal, 20× malformed HTTP FD-leak check, 12-level/unicode/1050-file search,
+speech VAD PCM frames, 40× soak, projects, `worktree-include`, schedules, scripts,
+file download tokens, MCP endpoints, mock agent lifecycle, concurrent CLI bursts, and
+headless Chrome web UI) found two Porffor runtime bugs, fixed for `v0.22.4-3`:
+
+- Concurrent HTTP→WS upgrades could close newly accepted sockets with `1006`/`EPIPE`:
+  `porf_uws_detach` called `dup()` and closed `orig_fd` while libuv deferred
+  `EPOLL_CTL_DEL`, leaving a zombie epoll entry. Patch 14 deletes `orig_fd` from epoll
+  before closing and recycles `conn` after `us_socket_close` (`1800/1800` burst checks
+  pass across TCP and Unix sockets).
+- `agent logs --follow` hung when stdout closed after prior output: under glibc `_IOLBF`,
+  `fwrite` could return `n` after `write(1, ...)` failed with `EPIPE` while `fflush`
+  returned `0`. Patch 07 flushes stdio first and writes via `write(2)` so `EPIPE` always
+  reaches `'error'` listeners (`20/20` first-write and subsequent-write checks pass).
+
+Remaining minor differences: raw malformed HTTP requests hang under uWebSockets instead
+of returning `400 Bad Request` (no FD leak), Porffor omits JS stack traces and uses
+shorter `JSON.parse` error text on CLI errors, and the WAL checkpointer warning includes
+the build host path.
 
 [ugit](https://github.com/maci0/ugit) 0.5.0 cannot replace git under Paseo yet. Commits can
 silently leave out edits ([#1](https://github.com/maci0/ugit/issues/1)) or remove submodules

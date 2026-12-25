@@ -1,16 +1,37 @@
 diff --git a/runtime/node/internal/bytes.js b/runtime/node/internal/bytes.js
-index 932eca8..533052f 100644
+index 932eca8..51d558d 100644
 --- a/runtime/node/internal/bytes.js
 +++ b/runtime/node/internal/bytes.js
-@@ -144,7 +144,7 @@ const writeNative = (fd, data, bytes, len) => {
-   FILE *file = f == 1 ? stdout : f == 2 ? stderr : NULL;
-   if (file) {
-     if (fwrite(p, 1, n, file) != n) ${err} = errno;
+@@ -140,20 +140,16 @@ const writeNative = (fd, data, bytes, len) => {
+   char *s = porf_jv_val(${bytes}) ? NULL : porf_node_bytes(${data}, &n);
+   const char *p = s ? s : porf_node_u8(${data});
+   const i32 f = (i32)porf_jv_val(${fd});
+-  // stdio fds go through the FILE so writes stay ordered with console output
+-  FILE *file = f == 1 ? stdout : f == 2 ? stderr : NULL;
+-  if (file) {
+-    if (fwrite(p, 1, n, file) != n) ${err} = errno;
 -    fflush(file);
-+    if (fflush(file) == EOF && ${err} == 0) ${err} = errno;
-   } else {
-     for (size_t off = 0; off < n;) {
-       const ssize_t w = write(f, p + off, n - off);
+-  } else {
+-    for (size_t off = 0; off < n;) {
+-      const ssize_t w = write(f, p + off, n - off);
+-      if (w < 0) {
+-        ${err} = errno;
+-        break;
+-      }
+-      off += w;
++  // Flush stdio first to stay ordered with console output; _IOLBF fwrite can return n when flush fails.
++  if (f == 1) fflush(stdout);
++    else if (f == 2) fflush(stderr);
++  for (size_t off = 0; off < n;) {
++    const ssize_t w = write(f, p + off, n - off);
++    if (w < 0) {
++      ${err} = errno;
++      break;
+     }
++    off += w;
+   }
+   free(s);
+ }`;
 diff --git a/runtime/node/process.js b/runtime/node/process.js
 index 4e1acf0..5f439fb 100644
 --- a/runtime/node/process.js
