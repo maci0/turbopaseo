@@ -9,7 +9,8 @@ Use the manual trigger to verify a candidate. Enable `compare_performance` to
 measure the installed archive and npm Paseo on the same runner with the same web
 assets. The workflow saves JSON results and a job summary.
 
-Push a tag matching the pinned Paseo version, such as `v0.22.4`, to publish.
+Push a `vX.Y.Z` tag no older than the pinned Paseo version to publish. The archive name
+and `paseo --version` keep the Paseo version, so v0.23.0 packages Paseo 0.22.4.
 GitHub creates the release only after verification succeeds and attaches the
 archive, installer, and both SHA-256 files. The publishing job alone has write
 access. A release with the same tag must be managed explicitly if it already

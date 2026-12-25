@@ -11,8 +11,6 @@ Both submodules pin the same upstream release. Builds apply
 
 ## Install
 
-The download requires a published release. None is available yet.
-
 ```
 mkdir -p ~/.local/bin
 curl -fLo ~/.local/bin/tp https://github.com/maci0/turbopaseo/releases/latest/download/tp-linux-x64
