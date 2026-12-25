@@ -1,0 +1,159 @@
+diff --git a/compiler/uwebsockets/porf_uws.cpp b/compiler/uwebsockets/porf_uws.cpp
+index 31b0e14..0197aea 100644
+--- a/compiler/uwebsockets/porf_uws.cpp
++++ b/compiler/uwebsockets/porf_uws.cpp
+@@ -2,13 +2,17 @@
+ #include "App.h"
+ #include <uv.h>
+ #include <arpa/inet.h>
++#include <sys/socket.h>
++#include <sys/uio.h>
+ #include <unistd.h>
+ #ifdef __linux__
+ #include <sys/epoll.h>
+ #endif
+ #include <cerrno>
++#include <cstdio>
+ #include <cstring>
+ #include <string>
++#include <type_traits>
+ #include <unordered_map>
+ #include <vector>
+ 
+@@ -31,6 +35,7 @@ struct Socket : uWS::AsyncSocket<SSL> {
+   using uWS::AsyncSocket<SSL>::uncork;
+   using uWS::AsyncSocket<SSL>::write;
+   using uWS::AsyncSocket<SSL>::getBufferedAmount;
++  using uWS::AsyncSocket<SSL>::getLoopData;
+ };
+ 
+ // bun's default maxRequestBodySize
+@@ -47,6 +52,9 @@ struct Slot {
+   bool paused = false;
+   // close the connection once the response is out (its header is the js side's)
+   bool close = false;
++  // chunked response head already flushed; head_ended mirrors uWS HTTP_HEAD_ENDED
++  bool chunked_head = false;
++  bool head_ended = false;
+   // a known-length body tryEnd could not write yet
+   std::string pending;
+   uintmax_t total = 0;
+@@ -118,6 +126,8 @@ int take_slot(uWS::HttpResponse<SSL> *res, int conn) {
+   s.released = false;
+   s.paused = false;
+   s.close = false;
++  s.chunked_head = false;
++  s.head_ended = false;
+   conns[conn].slot = slot;
+   return slot;
+ }
+@@ -372,6 +382,62 @@ void close_after(int slot) {
+   porf_uws_conn_close(s.conn, 1);
+ }
+ 
++// coalesce chunk framing and large payload into one scatter-gather send on plain tcp
++bool write_chunk_vec(uWS::HttpResponse<false> *res, bool head_ended, const char *data, size_t len) {
++  us_socket_t *raw = (us_socket_t *)res;
++  if (us_socket_is_closed(0, raw) || us_socket_is_shut_down(0, raw)) return true;
++
++  char hdr[24];
++  const int hdr_len = head_ended
++    ? snprintf(hdr, sizeof(hdr), "%zx\r\n", len)
++    : snprintf(hdr, sizeof(hdr), "\r\n%zx\r\n", len);
++  struct iovec iov[3];
++  int iovcnt = 2;
++  iov[0].iov_base = hdr;
++  iov[0].iov_len = (size_t)hdr_len;
++  iov[1].iov_base = (void *)data;
++  iov[1].iov_len = len;
++  size_t want = (size_t)hdr_len + len;
++  if (head_ended) {
++    iov[2].iov_base = (void *)"\r\n";
++    iov[2].iov_len = 2;
++    iovcnt = 3;
++    want += 2;
++  }
++
++  struct msghdr msg = {};
++  msg.msg_iov = iov;
++  msg.msg_iovlen = (size_t)iovcnt;
++  const int fd = us_poll_fd((us_poll_t *)raw);
++  ssize_t written;
++#ifdef MSG_NOSIGNAL
++  do written = sendmsg(fd, &msg, MSG_NOSIGNAL); while (written < 0 && errno == EINTR);
++#else
++  do written = sendmsg(fd, &msg, 0); while (written < 0 && errno == EINTR);
++#endif
++  if (written == (ssize_t)want) return true;
++
++  // hand any unwritten tail to AsyncSocket::write so uWS buffers it and arms writable poll
++  size_t skip = written > 0 ? (size_t)written : 0;
++  size_t rem_total = want - skip;
++  Socket<false> *sock = (Socket<false> *)raw;
++  bool failed = false;
++  for (int i = 0; i < iovcnt; i++) {
++    if (skip >= iov[i].iov_len) {
++      skip -= iov[i].iov_len;
++      continue;
++    }
++    const char *p = (const char *)iov[i].iov_base + skip;
++    const size_t n = iov[i].iov_len - skip;
++    skip = 0;
++    rem_total -= n;
++    auto [w, f] = sock->write(p, (int)n, false, (int)rem_total);
++    (void)w;
++    failed = f;
++  }
++  return !failed;
++}
++
+ }
+ 
+ extern "C" {
+@@ -476,6 +542,10 @@ void porf_uws_end(int slot, const char *status, size_t status_len, const char **
+ 
+ void porf_uws_write_head(int slot, const char *status, size_t status_len, const char **headers, const size_t *header_lens, int header_count, double total, int has_body) {
+   if (!live(slot)) return;
++  if (total < 0 && has_body != 0) {
++    slots[slot].chunked_head = true;
++    slots[slot].head_ended = true;
++  }
+   with_res(slot, [=](auto *res) {
+     res->cork([=]() {
+       res->writeStatus(std::string_view(status, status_len));
+@@ -488,13 +558,33 @@ void porf_uws_write_head(int slot, const char *status, size_t status_len, const
+ // a body chunk: chunked, or part of total bytes when the length is known; 0 = backpressure, 'writable' follows
+ int porf_uws_write(int slot, const char *data, size_t len, double total) {
+   if (!live(slot)) return 1;
++  Slot &s = slots[slot];
+   bool ok = true;
+   with_res(slot, [&](auto *res) {
++    if constexpr (!std::is_same_v<decltype(res), uWS::HttpResponse<true> *>) {
++      if (total < 0 && len >= 16000 && len <= 0x7fff0000u && s.chunked_head) {
++        Socket<false> *sock = (Socket<false> *)res;
++        if (sock->getBufferedAmount() == 0 && sock->getLoopData()->corkOffset == 0) {
++          ok = write_chunk_vec(res, s.head_ended, data, len);
++          if (!ok) {
++            watch_abort(slot);
++            res->onWritable([slot](uintmax_t) {
++              porf_uws_on_event(WRITABLE, slot, nullptr, 0, 0);
++              return true;
++            });
++          }
++          return;
++        }
++      }
++    }
+     res->cork([&]() {
+       if (total >= 0) {
+-        slots[slot].total = (uintmax_t)total;
++        s.total = (uintmax_t)total;
+         ok = try_end(slot, res, std::string_view(data, len));
+-      } else ok = res->write(std::string_view(data, len));
++      } else {
++        if (len > 0) s.head_ended = false;
++        ok = res->write(std::string_view(data, len));
++      }
+     });
+     if (!ok && total < 0) {
+       watch_abort(slot);

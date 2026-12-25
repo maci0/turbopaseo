@@ -5,6 +5,43 @@ record observable Paseo behavior, replay it against the Porffor AOT build of the
 pinned TypeScript tree, and fix the differences (its `app record`, `app replay`
 and `app lift` steps).
 
+## v0.22.4-5 and v0.22.4-6 performance updates
+
+2026-12-25. `v0.22.4-5` (Porffor patches `15`–`18`, `--compress-data`, and Paseo
+`f5a8be239`) vs `v0.22.4-3` and Node `v24.22.3` (alternating benchmarks):
+
+- CLI `--version` wall fell `55.8 → 27.3 ms` (2.05× faster), `daemon status` (running)
+  `164.6 → 78.6 ms` (2.09×), and idle 10 s daemon CPU `30 → 10 ms`.
+- HTTP `GET /` HTML fell `1.82 → 0.52 ms` p50 (3.53× rps, 7.5× less CPU; 1.83× faster than
+  Node's `0.95 ms`), and 2.52 MB Brotli fell `8.57 → 1.74 ms` p50 with `90 ms` CPU per 100
+  requests (10.1× less than `v0.22.4-3`'s `910 ms`; 33.9× less than Node's `3,050 ms`).
+- Git `checkoutDiff` (500 files, 50 modified) fell `669.3 → 211.4 ms` p50 (3.17× faster;
+  2.37× faster than Node's `502 ms`), `checkoutStatus` `22.7 → 19.1 ms`, and WS
+  `getDaemonStatus` burst (c=16) p95 `90.5 → 15.7 ms`.
+- `DT_RELR` shrank `paseo-worker` `.rela.dyn` from `2.19 MB` to `288 B` (+ `12 KB`
+  `.relr.dyn`, 178× smaller); `--compress-data` reduced `paseo` `.text` `35.30 → 32.47 MB`
+  and `paseo-daemon` `.text` `7.09 → 6.37 MB`.
+
+`v0.22.4-5` hit a 10 s daemon cold-start wall regression (`1,714 → 12,095 ms`, unchanged
+CPU): reporting real `process.versions.uv` (`1.48.0`, patch `16`) tripped the `uv >= 1.53.0`
+check in `packages/server/src/process-launcher/internal/platform-policy.ts`, switching the
+launcher from `"direct"` to `"proxy"` and recursively spawning `paseo-worker -e ...` until
+the 10 s `ETIMEDOUT` fallback.
+
+`v0.22.4-6` builds on `v0.22.4-5` with:
+
+- **Cold-start fix (`931c6e936`)**: `resolveProcessLauncherMode` in `platform-policy.ts`
+  returns `"direct"` when `process.versions.v8 === "0.0.0"`, since native Porffor binaries
+  use `posix_spawn` directly and cannot execute `process.execPath -e`.
+- **Round-2 Paseo optimizations (`f5a952a45`)**: zero-Commander argv subcommand selection
+  (7–14× faster `createCliForArgv`), request-scoped `git-metadata` deduplication and
+  parallelism (`checkoutStatus` 1.19–1.83× faster), and WS RPC fast paths (`getDaemonStatus`
+  burst `+29.5%`, `fetchAgents` `+16.1%`, single-socket delivery, forwarded `frameBytes`).
+- **Porffor patches `19`–`20`**: single-pass C `JSON.stringify` fast path (`19`: 89 KB diff
+  `2,533 → 373 µs`, 6.8× faster and 1.19× faster than Node 24, plus 3 parity fixes) and
+  `sendmsg` scatter-gather coalescing for `>= 16 KB` chunked HTTP writes (`20`: `-46.4%`
+  write syscalls).
+
 ## Single-submodule unification
 
 2026-12-25. `turbopaseo` now tracks a single `paseo` submodule on `maci0/paseo`

@@ -1,0 +1,1174 @@
+diff --git a/compiler/builtins/_internal_object.ts b/compiler/builtins/_internal_object.ts
+index 44bd0fa..459aab7 100644
+--- a/compiler/builtins/_internal_object.ts
++++ b/compiler/builtins/_internal_object.ts
+@@ -214,6 +214,7 @@ export const __Porffor_object_shapeTransition = (shape: i32, key: any, hash: i32
+     shapeCap = 1024;
+     shapeCount = 4;
+     shapeTable = Porffor.malloc(shapeCap * 24);
++    Porffor.c`porf_shape_table = (u32)${shapeTable};`;
+     shapeHashCap = 4096;
+     shapeHash = Porffor.malloc(shapeHashCap * 2);
+   }
+@@ -248,6 +249,7 @@ export const __Porffor_object_shapeTransition = (shape: i32, key: any, hash: i32
+     const newTable: i32 = Porffor.malloc(shapeCap * 48);
+     Porffor.IR.copy(newTable, shapeTable, shapeCap * 24);
+     shapeTable = newTable;
++    Porffor.c`porf_shape_table = (u32)${shapeTable};`;
+     shapeCap *= 2;
+   }
+ 
+diff --git a/compiler/builtins/json.ts b/compiler/builtins/json.ts
+index a48b6b4..2fa96e8 100644
+--- a/compiler/builtins/json.ts
++++ b/compiler/builtins/json.ts
+@@ -1,42 +1,7 @@
+-let __Porffor_json_bufLimit: i32 = 0;
+-// wide chars are buffered as uppercase \uXXXX escapes, widened at the end
+-let __Porffor_json_wide: boolean = false;
++let __Porffor_json_toJsonHash: i32 = 0;
+ 
+ export const __Porffor_json_hexDigit = (n: i32, upper: boolean): i32 => n < 10 ? n + 48 : n + (upper ? 55 : 87);
+ 
+-export const __Porffor_bytestring_bufferStr = (buffer: i32, str: bytestring): i32 => {
+-  const len: i32 = str.length;
+-  if (buffer + 4 + len > __Porffor_json_bufLimit) return buffer + len;
+-  let strPtr: i32 = Porffor.IR.ptr(str);
+-  let ptr: i32 = buffer;
+-  let endPtr: i32 = ptr + len;
+-
+-  while (ptr + 4 <= endPtr) {
+-    Porffor.IR.storeI32(ptr, 4, Porffor.IR.loadI32(strPtr, 4));
+-    ptr += 4;
+-    strPtr += 4;
+-  }
+-
+-  while (ptr < endPtr) {
+-    Porffor.IR.storeU8(ptr++, 4, Porffor.IR.loadU8(strPtr++, 4));
+-  }
+-
+-  return ptr;
+-};
+-
+-export const __Porffor_bytestring_bufferChar = (buffer: i32, char: i32): i32 => {
+-  if (buffer + 5 > __Porffor_json_bufLimit) return buffer + 1;
+-  Porffor.IR.storeU8(buffer, 4, char);
+-  return buffer + 1;
+-};
+-
+-export const __Porffor_bytestring_buffer2Char = (buffer: i32, char1: i32, char2: i32): i32 => {
+-  if (buffer + 6 > __Porffor_json_bufLimit) return buffer + 2;
+-  Porffor.IR.storeU8(buffer, 4, char1);
+-  Porffor.IR.storeU8(buffer + 1, 4, char2);
+-  return buffer + 2;
+-};
+-
+ export const __Porffor_json_canSerialize = (value: any): boolean => {
+   if (Porffor.fastOr(
+     value === null,
+@@ -66,28 +31,41 @@ export const __Porffor_json_toJSON = (value: any, key: any): any => {
+   return value;
+ };
+ 
+-export const __Porffor_json_serializeProperty = (_buffer: i32, key: any, value: any, depth: i32, space: bytestring|undefined, stack: any[], keys: any): i32 => {
+-  let buffer: i32 = _buffer;
+-  const val: any = __Porffor_json_toJSON(value, key);
+-  // skip non-serializable value
+-  if (!__Porffor_json_canSerialize(val)) return buffer;
++export const __Porffor_json_emitChild = (value: any, depth: i32): i32 => {
++  let r: i32 = 0;
++  Porffor.c`${r} = porf_json_serialize_fast(${value}, ${depth});`;
++  if (r == -1) throw new TypeError('Converting circular structure to JSON');
++  if (r == -2) throw new TypeError('Cannot serialize BigInts');
++  return r;
++};
+ 
+-  if (space !== undefined) {
+-    buffer = __Porffor_bytestring_bufferChar(buffer, 10); // \n
+-    for (let i: i32 = 0; i < depth; i++) buffer = __Porffor_bytestring_bufferStr(buffer, space as bytestring);
++export const __Porffor_json_serializeSlow = (value: any, key: any, depth: i32, mode: i32, wrote: i32, space: any, keys: any): i32 => {
++  const hasSpace: boolean = space !== undefined;
++
++  if (mode == 1) {
++    const val: any = __Porffor_json_toJSON(value, key);
++    if (__Porffor_json_canSerialize(val)) {
++      __Porffor_json_emitChild(val, depth);
++    } else {
++      Porffor.c`porf_json_put_lit("null", 4u);`;
++    }
++    return 1;
+   }
+ 
+-  buffer = __Porffor_json_serialize(buffer, key, depth, space, stack, keys);
+-  buffer = __Porffor_bytestring_bufferChar(buffer, 58); // :
+-  if (space !== undefined) buffer = __Porffor_bytestring_bufferChar(buffer, 32); // space
++  if (mode == 2) {
++    const val: any = __Porffor_json_toJSON(value, key);
++    if (!__Porffor_json_canSerialize(val)) return 0;
+ 
+-  buffer = __Porffor_json_serialize(buffer, val, depth, space, stack, keys);
+-  return __Porffor_bytestring_bufferChar(buffer, 44); // ,
+-};
++    if (wrote != 0) Porffor.c`porf_json_put_char(44);`;
++    if (hasSpace) Porffor.c`porf_json_put_indent(${depth});`;
++    Porffor.c`porf_json_put_str(${key}); porf_json_put_char(58);`;
++    if (hasSpace) Porffor.c`porf_json_put_char(32);`;
++    __Porffor_json_emitChild(val, depth);
++    return 1;
++  }
+ 
+-export const __Porffor_json_serialize = (_buffer: i32, value: any, depth: i32, space: bytestring|undefined, stack: any[], keys: any): i32 => {
+-  // somewhat modelled after 25.5.2.2 SerializeJSONProperty: https://tc39.es/ecma262/#sec-serializejsonproperty
+-  let buffer: i32 = _buffer;
++  // mode == 0: serialize value directly (toJSON already applied by caller)
++  if (Porffor.type(value) == Porffor.TYPES.__porffor_rope) value = __Porffor_rope_flat(value);
+ 
+   // boxed primitives -> their primitive
+   if (Porffor.type(value) == Porffor.TYPES.numberobject) value = ecma262.ToNumber(value);
+@@ -95,116 +73,34 @@ export const __Porffor_json_serialize = (_buffer: i32, value: any, depth: i32, s
+     else if (Porffor.type(value) == Porffor.TYPES.booleanobject) value = Porffor.callThis(__Boolean_prototype_valueOf, value);
+ 
+   if (__JSON_isRawJSON(value)) {
+-    let raw: any = value.rawJSON;
+-    if (Porffor.type(raw) == Porffor.TYPES.string) {
+-      __Porffor_json_wide = true;
+-      raw = __Porffor_json_escapeWide(raw);
+-    }
+-    return __Porffor_bytestring_bufferStr(buffer, raw);
+-  }
+-  if (value === null) return __Porffor_bytestring_bufferStr(buffer, 'null');
+-  if (value === true) return __Porffor_bytestring_bufferStr(buffer, 'true');
+-  if (value === false) return __Porffor_bytestring_bufferStr(buffer, 'false');
+-
+-  if (Porffor.type(value) == Porffor.TYPES.bytestring) {
+-    // nothing to escape copies whole
+-    const ptr: i32 = Porffor.IR.ptr(value);
+-    const len: i32 = value.length;
+-    let i: i32 = 0;
+-    for (; i < len; i++) {
+-      const c: i32 = Porffor.IR.loadU8(ptr + i, 4);
+-      if (Porffor.fastOr(c < 0x20, c == 0x22, c == 0x5c)) break;
+-    }
+-
+-    if (i == len) {
+-      buffer = __Porffor_bytestring_bufferChar(buffer, 34);
+-      buffer = __Porffor_bytestring_bufferStr(buffer, value as bytestring);
+-      return __Porffor_bytestring_bufferChar(buffer, 34);
+-    }
++    const raw: any = value.rawJSON;
++    Porffor.c`porf_json_put_raw(${raw});`;
++    return 1;
+   }
++  if (value === null) { Porffor.c`porf_json_put_lit("null", 4u);`; return 1; }
++  if (value === true) { Porffor.c`porf_json_put_lit("true", 4u);`; return 1; }
++  if (value === false) { Porffor.c`porf_json_put_lit("false", 5u);`; return 1; }
+ 
+   if ((Porffor.type(value) | 0b10000000) == Porffor.TYPES.bytestring) {
+-    buffer = __Porffor_bytestring_bufferChar(buffer, 34); // start "
+-
+-    const len: i32 = value.length;
+-    for (let i: i32 = 0; i < len; i++) {
+-      const c: i32 = value.charCodeAt(i);
+-      if (c < 0x20) {
+-        if (c == 0x08) {
+-          buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 98); // \b
+-          continue;
+-        }
+-
+-        if (c == 0x09) {
+-          buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 116); // \t
+-          continue;
+-        }
+-
+-        if (c == 0x0a) {
+-          buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 110); // \n
+-          continue;
+-        }
+-
+-        if (c == 0x0c) {
+-          buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 102); // \f
+-          continue;
+-        }
+-
+-        if (c == 0x0d) {
+-          buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 114); // \r
+-          continue;
+-        }
+-
+-        // \u00ff
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 117); // \u
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, 48, 48); // 00
+-
+-        const h1: i32 = (c & 0xf0) / 0x10;
+-        const h2: i32 = c & 0x0f;
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, h1 < 10 ? h1 + 48 : h1 + 87, h2 < 10 ? h2 + 48 : h2 + 87); // 0-9 or a-f
+-        continue;
+-      }
+-
+-      if (c == 0x22) { // "
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 34); // \"
+-        continue;
+-      }
+-
+-      if (c == 0x5c) { // \
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 92); // \\
+-        continue;
+-      }
+-
+-      if (c > 0xff) {
+-        // lone surrogates stay escaped in lowercase hex
+-        const lone: boolean = c >= 0xd800 && c <= 0xdfff && !(c <= 0xdbff ? i + 1 < len && (value.charCodeAt(i + 1) & 0xfc00) == 0xdc00 : i > 0 && (value.charCodeAt(i - 1) & 0xfc00) == 0xd800);
+-        if (!lone) __Porffor_json_wide = true;
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, 92, 117); // \u
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, __Porffor_json_hexDigit(c >> 12, !lone), __Porffor_json_hexDigit((c >> 8) & 15, !lone));
+-        buffer = __Porffor_bytestring_buffer2Char(buffer, __Porffor_json_hexDigit((c >> 4) & 15, !lone), __Porffor_json_hexDigit(c & 15, !lone));
+-        continue;
+-      }
+-
+-      buffer = __Porffor_bytestring_bufferChar(buffer, c);
+-    }
+-
+-    return __Porffor_bytestring_bufferChar(buffer, 34); // final "
++    Porffor.c`porf_json_put_str(${value});`;
++    return 1;
+   }
+ 
+   if (Porffor.type(value) == Porffor.TYPES.number) {
+-    if (Number.isFinite(value)) {
+-      return __Porffor_bytestring_bufferStr(buffer, Porffor.callThis(__Number_prototype_toString, value, 10));
+-    }
+-
+-    return __Porffor_bytestring_bufferStr(buffer, 'null');
++    Porffor.c`porf_json_put_num(${value}.val);`;
++    return 1;
+   }
+ 
+-  if (Porffor.type(value) > 0x06) {
+-    // ancestors are stack[0..depth), a cycle keeps recursing so checking at powers of two still finds it
+-    if ((depth & (depth - 1)) == 0) for (let i: i32 = 0; i < depth; i++) if (stack[i] === value) throw new TypeError('Converting circular structure to JSON');
+-    stack[depth] = value;
++  if (Porffor.type(value) == Porffor.TYPES.bigint) {
++    throw new TypeError('Cannot serialize BigInts');
+   }
+ 
++  if (Porffor.type(value) <= 0x06) return 0;
++
++  let ok: i32 = 0;
++  Porffor.c`${ok} = porf_json_cur_stack_push(${depth}, ${value});`;
++  if (ok == 0) throw new TypeError('Converting circular structure to JSON');
++
+   // proxied arrays read their elements through the proxy
+   if (Porffor.comptime.flag`hasFunc.Proxy`) {
+     if (Porffor.fastAnd(Porffor.type(value) == Porffor.TYPES.proxy, __Array_isArray(value))) {
+@@ -216,94 +112,64 @@ export const __Porffor_json_serialize = (_buffer: i32, value: any, depth: i32, s
+   }
+ 
+   if (Porffor.type(value) == Porffor.TYPES.array) {
+-    buffer = __Porffor_bytestring_bufferChar(buffer, 91); // [
+-
+-    const hasSpace: boolean = space !== undefined;
+-    depth += 1;
+-
++    Porffor.c`porf_json_put_char(91);`; // [
++    const childDepth: i32 = depth + 1;
+     let i: i32 = 0;
+     for (const item of (value as any[])) {
++      if (i > 0) Porffor.c`porf_json_put_char(44);`;
++      if (hasSpace) Porffor.c`porf_json_put_indent(${childDepth});`;
+       const x: any = __Porffor_json_toJSON(item, i++);
+-      if (hasSpace) {
+-        buffer = __Porffor_bytestring_bufferChar(buffer, 10); // \n
+-        for (let i: i32 = 0; i < depth; i++) buffer = __Porffor_bytestring_bufferStr(buffer, space as bytestring);
+-      }
+-
+       if (__Porffor_json_canSerialize(x)) {
+-        buffer = __Porffor_json_serialize(buffer, x, depth, space, stack, keys);
++        __Porffor_json_emitChild(x, childDepth);
+       } else {
+-        // non-serializable value, write null
+-        buffer = __Porffor_bytestring_bufferStr(buffer, 'null');
++        Porffor.c`porf_json_put_lit("null", 4u);`;
+       }
+-
+-      buffer = __Porffor_bytestring_bufferChar(buffer, 44); // ,
+-    }
+-
+-    depth -= 1;
+-
+-    // swap trailing , with ] (or \n or append if empty)
+-    if ((buffer - _buffer) > 1) {
+-      if (hasSpace) {
+-        if (buffer + 4 <= __Porffor_json_bufLimit) Porffor.IR.storeU8(buffer, 3, 10); // \n
+-        for (let i: i32 = 0; i < depth; i++) buffer = __Porffor_bytestring_bufferStr(buffer, space as bytestring);
+-        return __Porffor_bytestring_bufferChar(buffer, 93); // ]
+-      }
+-
+-      if (buffer + 4 <= __Porffor_json_bufLimit) Porffor.IR.storeU8(buffer, 3, 93); // ]
+-      return buffer;
+     }
+-
+-    return __Porffor_bytestring_bufferChar(buffer, 93); // ]
+-  }
+-
+-  if (Porffor.type(value) > 0x06) {
+-    // non-function object
+-    buffer = __Porffor_bytestring_bufferChar(buffer, 123); // {
+-
+-    const hasSpace: boolean = space !== undefined;
+-    depth += 1;
+-
+-    if (keys !== undefined) {
+-      // replacer array order, for..in puts index keys first
+-      for (const key of (keys as any[])) if (__Object_hasOwn(value, key)) buffer = __Porffor_json_serializeProperty(buffer, key, value[key], depth, space, stack, keys);
+-    } else {
+-      // own keys only, for..in also walks inherited ones
+-      const inherited: i32 = __Porffor_object_hasInheritedEnumerable(value);
+-      for (const key in value) {
+-        // skip symbol keys
+-        if (Porffor.type(key) == Porffor.TYPES.symbol) continue;
+-        if (inherited && !__Object_hasOwn(value, key)) continue;
+-
+-        buffer = __Porffor_json_serializeProperty(buffer, key, value[key], depth, space, stack, keys);
++    if (i > 0 && hasSpace) Porffor.c`porf_json_put_indent(${depth});`;
++    Porffor.c`porf_json_put_char(93);`; // ]
++    return 1;
++  }
++
++  // non-function object
++  Porffor.c`porf_json_put_char(123);`; // {
++  const childDepth: i32 = depth + 1;
++  let propWrote: i32 = 0;
++
++  if (keys !== undefined) {
++    for (const k of (keys as any[])) {
++      if (__Object_hasOwn(value, k)) {
++        const val: any = __Porffor_json_toJSON(value[k], k);
++        if (!__Porffor_json_canSerialize(val)) continue;
++        if (propWrote != 0) Porffor.c`porf_json_put_char(44);`;
++        if (hasSpace) Porffor.c`porf_json_put_indent(${childDepth});`;
++        Porffor.c`porf_json_put_str(${k}); porf_json_put_char(58);`;
++        if (hasSpace) Porffor.c`porf_json_put_char(32);`;
++        __Porffor_json_emitChild(val, childDepth);
++        propWrote = 1;
+       }
+     }
+-
+-    depth -= 1;
+-
+-    // swap trailing , with } (or \n or append if empty)
+-    if ((buffer - _buffer) > 1) {
+-      if (hasSpace) {
+-        if (buffer + 4 <= __Porffor_json_bufLimit) Porffor.IR.storeU8(buffer, 3, 10); // \n
+-        for (let i: i32 = 0; i < depth; i++) buffer = __Porffor_bytestring_bufferStr(buffer, space as bytestring);
+-        return __Porffor_bytestring_bufferChar(buffer, 125); // }
+-      }
+-
+-      if (buffer + 4 <= __Porffor_json_bufLimit) Porffor.IR.storeU8(buffer, 3, 125); // }
+-      return buffer;
++  } else {
++    const inherited: i32 = __Porffor_object_hasInheritedEnumerable(value);
++    for (const k in value) {
++      if (Porffor.type(k) == Porffor.TYPES.symbol) continue;
++      if (inherited && !__Object_hasOwn(value, k)) continue;
++      const val: any = __Porffor_json_toJSON(value[k], k);
++      if (!__Porffor_json_canSerialize(val)) continue;
++      if (propWrote != 0) Porffor.c`porf_json_put_char(44);`;
++      if (hasSpace) Porffor.c`porf_json_put_indent(${childDepth});`;
++      Porffor.c`porf_json_put_str(${k}); porf_json_put_char(58);`;
++      if (hasSpace) Porffor.c`porf_json_put_char(32);`;
++      __Porffor_json_emitChild(val, childDepth);
++      propWrote = 1;
+     }
+-
+-    return __Porffor_bytestring_bufferChar(buffer, 125); // }
+-  }
+-
+-  if (Porffor.type(value) == 0x04) {
+-    // bigint
+-    throw new TypeError('Cannot serialize BigInts');
+   }
+ 
+-  return -1;
++  if (propWrote != 0 && hasSpace) Porffor.c`porf_json_put_indent(${depth});`;
++  Porffor.c`porf_json_put_char(125);`; // }
++  return 1;
+ };
+ 
+-// replacer (and toJSON) applied up front into a plain tree, so the serializer can run twice
++// replacer (and toJSON) applied up front into a plain tree
+ export const __Porffor_json_prepare = (holder: any, key: any, value: any, replacer: any, keys: any, stack: any[]): any => {
+   value = __Porffor_json_toJSON(value, key);
+   if (Porffor.type(replacer) == Porffor.TYPES.function) value = replacer.call(holder, key, value);
+@@ -402,7 +268,7 @@ export const __JSON_stringify = (value: any, replacer: any, space: any) => {
+       (Porffor.type(space) | 0b10000000) == Porffor.TYPES.bytestring,
+       Porffor.type(space) == Porffor.TYPES.stringobject
+     )) {
+-      // if empty, make it undefined
++      if (Porffor.type(space) == Porffor.TYPES.stringobject) space = ecma262.ToString(space);
+       const len: i32 = space.length;
+       if (len == 0) {
+         space = undefined;
+@@ -410,82 +276,36 @@ export const __JSON_stringify = (value: any, replacer: any, space: any) => {
+         space = space.slice(0, 10);
+       }
+     } else {
+-      // not a number or string, make it undefined
+       space = undefined;
+     }
+   }
+ 
+-  // a getter or toJSON can stringify mid-serialize
+-  const outerWide: boolean = __Porffor_json_wide;
+-  const outerLimit: i32 = __Porffor_json_bufLimit;
+-  __Porffor_json_wide = false;
+-  // strings and numbers know their size up front, escapes past it take the retry below
+-  let cap: i32 = 4096;
+-  if ((Porffor.type(value) | 0b10000000) == Porffor.TYPES.bytestring) cap = (value as bytestring).length + 18;
+-    else if (Porffor.type(value) == Porffor.TYPES.number) cap = 32;
+-  let buffer: bytestring = Porffor.malloc(6 + cap);
+-  __Porffor_json_bufLimit = (buffer as i32) + 4 + cap;
+-  let out: i32 = __Porffor_json_serialize(buffer, value, 0, space, Porffor.array.new(0), keys);
+-  const needed: i32 = out - (buffer as i32);
+-  if (needed > cap) {
+-    cap = needed;
+-    buffer = Porffor.malloc(6 + cap);
+-    __Porffor_json_bufLimit = (buffer as i32) + 4 + cap;
+-    out = __Porffor_json_serialize(buffer, value, 0, space, Porffor.array.new(0), keys);
+-  }
+-
+-  const hasWide: boolean = __Porffor_json_wide;
+-  __Porffor_json_wide = outerWide;
+-  __Porffor_json_bufLimit = outerLimit;
+-  if (out == -1) return undefined;
+-
+-  const len: i32 = out - (buffer as i32);
+-  buffer.length = len;
+-  if (!hasWide) {
+-    if (len * 4 >= cap) return buffer;
+-    // a small result is copied out so the rest of the buffer can be collected
+-    const small: bytestring = Porffor.malloc(6 + len);
+-    const src: i32 = buffer as i32;
+-    const dst: i32 = small as i32;
+-    Porffor.c`memcpy(MEM + (u32)${dst} + 4, MEM + (u32)${src} + 4, (u32)${len});`;
+-    small.length = len;
+-    return small;
+-  }
+-
+-  // widen uppercase \uXXXX escapes past latin-1
+-  const wide: string = Porffor.malloc(4 + len * 2);
+-  const base: i32 = buffer as i32;
+-  let n: i32 = 0;
+-  for (let i: i32 = 0; i < len; i++) {
+-    let c: i32 = Porffor.IR.loadU8(base + i, 4);
+-    if (c == 92) {
+-      let code: i32 = -1;
+-      if (Porffor.fastAnd(i + 5 < len, Porffor.IR.loadU8(base + i + 1, 4) == 117)) {
+-        code = 0;
+-        for (let j: i32 = 2; j < 6; j++) {
+-          const d: i32 = Porffor.IR.loadU8(base + i + j, 4);
+-          if (d >= 48 && d <= 57) code = code * 16 + d - 48;
+-            else if (d >= 65 && d <= 70) code = code * 16 + d - 55;
+-            else code = -1;
+-          if (code < 0) break;
+-        }
+-      }
+-      if (code > 0xff) {
+-        c = code;
+-        i += 5;
+-      } else {
+-        // other escapes are copied whole so an escaped backslash can't start one
+-        Porffor.IR.storeU16((wide as i32) + n * 2, 4, 92);
+-        n++;
+-        i++;
+-        c = Porffor.IR.loadU8(base + i, 4);
+-      }
+-    }
+-    Porffor.IR.storeU16((wide as i32) + n * 2, 4, c);
+-    n++;
++  if (__Porffor_json_toJsonHash == 0) __Porffor_json_toJsonHash = __Porffor_object_hash('toJSON');
++  const toJsonHash: i32 = __Porffor_json_toJsonHash;
++  const objProto: any = __Object_prototype;
++  const arrProto: any = __Porffor_object_getHiddenPrototype(Porffor.TYPES.array);
++  const arrProtoProto: any = __Porffor_object_getPrototype(arrProto);
++  const protoHasToJSON: i32 = Porffor.fastOr(
++    __Porffor_object_find(objProto, 'toJSON', toJsonHash) != 0,
++    __Porffor_object_find(arrProto, 'toJSON', toJsonHash) != 0,
++    Porffor.fastAnd(arrProtoProto !== undefined, arrProtoProto !== objProto)
++  ) ? 1 : 0;
++  const indexKeysUsed: i32 = __Porffor_object_indexKeysUsed();
++  const slowFn: any = __Porffor_json_serializeSlow;
++
++  Porffor.c`porf_json_push(${toJsonHash}, ${protoHasToJSON}, ${indexKeysUsed}, ${space}, ${keys}, ${slowFn}, porf_call_dynamic);`;
++  try {
++    let r: i32 = 0;
++    Porffor.c`${r} = porf_json_serialize_fast(${value}, 0);`;
++    if (r == 0) return undefined;
++    if (r == -1) throw new TypeError('Converting circular structure to JSON');
++    if (r == -2) throw new TypeError('Cannot serialize BigInts');
++    let out: any = undefined;
++    Porffor.c`${out} = porf_json_finish();`;
++    return out;
++  } finally {
++    Porffor.c`porf_json_pop();`;
+   }
+-  wide.length = n;
+-  return wide;
+ };
+ 
+ 
+diff --git a/compiler/render.js b/compiler/render.js
+index 8797da1..a3ea18e 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -5440,12 +5440,12 @@ static char* porf_num_write_exp(char* p, const char* digits, i32 k, i32 e) {
+   return p + sprintf(p, "e%+d", e);
+ }
+ 
+-${st}jsval porf_num_to_str(f64 d) {
+-  if (d != d) return porf_bstr_of("NaN", 3);
+-  if (d == INFINITY) return porf_bstr_of("Infinity", 8);
+-  if (d == -INFINITY) return porf_bstr_of("-Infinity", 9);
+-
+-  char buf[32];
++// formats finite d into buf (at least 32 bytes), returns length
++static u32 porf_num_to_buf(f64 d, char* buf) {
++  if (d == 0.0) {
++    buf[0] = '0';
++    return 1;
++  }
+   char* p = buf;
+   if (d < 0) {
+     *p++ = '-';
+@@ -5458,7 +5458,7 @@ ${st}jsval porf_num_to_str(f64 d) {
+     u64 v = (u64)d;
+     do tmp[n++] = (char)('0' + v % 10u); while (v /= 10u);
+     while (n) *p++ = tmp[--n];
+-    return porf_bstr_of(buf, (u32)(p - buf));
++    return (u32)(p - buf);
+   }
+ 
+   char digits[17];
+@@ -5482,9 +5482,622 @@ ${st}jsval porf_num_to_str(f64 d) {
+     memcpy(p, digits, (size_t)k);
+     p += k;
+   } else p = porf_num_write_exp(p, digits, k, n - 1);
+-  return porf_bstr_of(buf, (u32)(p - buf));
++  return (u32)(p - buf);
++}
++
++${st}jsval porf_num_to_str(f64 d) {
++  if (d != d) return porf_bstr_of("NaN", 3);
++  if (d == INFINITY) return porf_bstr_of("Infinity", 8);
++  if (d == -INFINITY) return porf_bstr_of("-Infinity", 9);
++
++  char buf[32];
++  return porf_bstr_of(buf, porf_num_to_buf(d, buf));
++}
++
++typedef jsval (*porf_json_dyn_fn)(jsval fn, jsval thisv, jsval newtv, i32 argc, jsbits* argv);
++
++typedef struct porf_json_buf {
++  u8* data;
++  u32 len;
++  u32 cap_bytes;
++  u64* stack;
++  i32 stack_cap;
++  i32 tojson_hash;
++  u32 space_ptr;
++  u32 space_len;
++  jsval space_val;
++  jsval keys_val;
++  jsval slow_fn;
++  porf_json_dyn_fn dyn_call;
++  struct porf_json_buf* prev;
++  u8 wide;
++  u8 heap;
++  u8 pooled;
++  u8 has_space;
++  u8 space_wide;
++  u8 proto_has_tojson;
++  u8 index_keys_used;
++  u8 keys_undef;
++  u64 stack_inline[64];
++  u8 inline_buf[4096];
++} porf_json_buf;
++
++static u32 porf_shape_table = 0;
++static porf_json_buf porf_json_pool[8];
++static i32 porf_json_depth = 0;
++static porf_json_buf* porf_json_cur = NULL;
++
++static const u8 porf_json_esc_lut[256] = {
++  1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
++  0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
++};
++
++static const char porf_json_hex_lower[16] = {
++  '0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'
++};
++
++static void porf_json_grow(porf_json_buf* b, u32 need_bytes) {
++  u32 next_cap = b->cap_bytes < 8192u ? 8192u : b->cap_bytes;
++  while (next_cap < need_bytes) {
++    if (next_cap > 0x40000000u) { next_cap = need_bytes; break; }
++    next_cap *= 2u;
++  }
++  if (b->heap) {
++    u8* next = (u8*)realloc(b->data, (size_t)next_cap);
++    if (!next) abort();
++    b->data = next;
++  } else {
++    u8* next = (u8*)malloc((size_t)next_cap);
++    if (!next) abort();
++    const size_t used = (size_t)b->len << b->wide;
++    if (used) memcpy(next, b->data, used);
++    b->data = next;
++    b->heap = 1;
++  }
++  b->cap_bytes = next_cap;
++}
++
++static inline void porf_json_ensure(porf_json_buf* b, u32 extra_units) {
++  const u32 need_bytes = (b->len + extra_units) << b->wide;
++  if (need_bytes > b->cap_bytes) porf_json_grow(b, need_bytes);
++}
++
++static void porf_json_widen(porf_json_buf* b) {
++  if (b->wide) return;
++  const u32 need_bytes = b->len * 2u;
++  if (need_bytes > b->cap_bytes) porf_json_grow(b, need_bytes);
++  u16* dst = (u16*)b->data;
++  const u8* src = b->data;
++  for (i32 i = (i32)b->len - 1; i >= 0; i--) dst[i] = src[i];
++  b->wide = 1;
++}
++
++static inline void porf_json_emit_char(porf_json_buf* b, u8 c) {
++  porf_json_ensure(b, 1u);
++  if (!b->wide) b->data[b->len++] = c;
++    else ((u16*)b->data)[b->len++] = c;
++}
++
++static inline void porf_json_emit_ascii(porf_json_buf* b, const char* s, u32 n) {
++  porf_json_ensure(b, n);
++  if (!b->wide) {
++    memcpy(b->data + b->len, s, n);
++    b->len += n;
++  } else {
++    u16* dst = (u16*)b->data + b->len;
++    for (u32 i = 0; i < n; i++) dst[i] = (u8)s[i];
++    b->len += n;
++  }
++}
++
++static void porf_json_emit_indent(porf_json_buf* b, i32 depth) {
++  porf_json_emit_char(b, 10);
++  if (depth <= 0 || b->space_len == 0) return;
++  if (b->space_wide && !b->wide) porf_json_widen(b);
++  const u32 slen = b->space_len;
++  const u32 total = slen * (u32)depth;
++  porf_json_ensure(b, total);
++  if (!b->wide) {
++    const u8* src = MEM + b->space_ptr + 4;
++    u8* dst = b->data + b->len;
++    for (i32 i = 0; i < depth; i++) {
++      memcpy(dst, src, slen);
++      dst += slen;
++    }
++  } else if (b->space_wide) {
++    const u16* src = (const u16*)(MEM + b->space_ptr + 4);
++    u16* dst = (u16*)b->data + b->len;
++    for (i32 i = 0; i < depth; i++) {
++      memcpy(dst, src, (size_t)slen * 2u);
++      dst += slen;
++    }
++  } else {
++    const u8* src = MEM + b->space_ptr + 4;
++    u16* dst = (u16*)b->data + b->len;
++    for (i32 i = 0; i < depth; i++) {
++      for (u32 j = 0; j < slen; j++) dst[j] = src[j];
++      dst += slen;
++    }
++  }
++  b->len += total;
+ }
+ 
++static inline void porf_json_emit_esc_byte(porf_json_buf* b, u8 c) {
++  porf_json_ensure(b, 6u);
++  if (!b->wide) {
++    u8* dst = b->data + b->len;
++    if (c == 34) { dst[0] = 92; dst[1] = 34; b->len += 2; }
++    else if (c == 92) { dst[0] = 92; dst[1] = 92; b->len += 2; }
++    else if (c == 10) { dst[0] = 92; dst[1] = 'n'; b->len += 2; }
++    else if (c == 13) { dst[0] = 92; dst[1] = 'r'; b->len += 2; }
++    else if (c == 9) { dst[0] = 92; dst[1] = 't'; b->len += 2; }
++    else if (c == 8) { dst[0] = 92; dst[1] = 'b'; b->len += 2; }
++    else if (c == 12) { dst[0] = 92; dst[1] = 'f'; b->len += 2; }
++    else {
++      dst[0] = 92; dst[1] = 'u'; dst[2] = '0'; dst[3] = '0';
++      dst[4] = (u8)porf_json_hex_lower[c >> 4];
++      dst[5] = (u8)porf_json_hex_lower[c & 15];
++      b->len += 6;
++    }
++  } else {
++    u16* dst = (u16*)b->data + b->len;
++    if (c == 34) { dst[0] = 92; dst[1] = 34; b->len += 2; }
++    else if (c == 92) { dst[0] = 92; dst[1] = 92; b->len += 2; }
++    else if (c == 10) { dst[0] = 92; dst[1] = 'n'; b->len += 2; }
++    else if (c == 13) { dst[0] = 92; dst[1] = 'r'; b->len += 2; }
++    else if (c == 9) { dst[0] = 92; dst[1] = 't'; b->len += 2; }
++    else if (c == 8) { dst[0] = 92; dst[1] = 'b'; b->len += 2; }
++    else if (c == 12) { dst[0] = 92; dst[1] = 'f'; b->len += 2; }
++    else {
++      dst[0] = 92; dst[1] = 'u'; dst[2] = '0'; dst[3] = '0';
++      dst[4] = (u8)porf_json_hex_lower[c >> 4];
++      dst[5] = (u8)porf_json_hex_lower[c & 15];
++      b->len += 6;
++    }
++  }
++}
++
++static void porf_json_emit_bstr(porf_json_buf* b, u32 ptr) {
++  const u32 len = *(u32*)(MEM + ptr);
++  const u8* src = MEM + ptr + 4;
++  porf_json_ensure(b, len + 2u);
++  if (!b->wide) {
++    b->data[b->len++] = 34;
++    u32 i = 0;
++    while (i < len) {
++      const u32 start = i;
++      while (i < len && !porf_json_esc_lut[src[i]]) i++;
++      if (i > start) {
++        const u32 chunk = i - start;
++        porf_json_ensure(b, chunk + 1u);
++        memcpy(b->data + b->len, src + start, chunk);
++        b->len += chunk;
++      }
++      if (i >= len) break;
++      porf_json_emit_esc_byte(b, src[i++]);
++    }
++    porf_json_ensure(b, 1u);
++    b->data[b->len++] = 34;
++    return;
++  }
++  ((u16*)b->data)[b->len++] = 34;
++  u32 i = 0;
++  while (i < len) {
++    const u32 start = i;
++    while (i < len && !porf_json_esc_lut[src[i]]) i++;
++    if (i > start) {
++      const u32 chunk = i - start;
++      porf_json_ensure(b, chunk + 1u);
++      u16* dst = (u16*)b->data + b->len;
++      for (u32 k = 0; k < chunk; k++) dst[k] = src[start + k];
++      b->len += chunk;
++    }
++    if (i >= len) break;
++    porf_json_emit_esc_byte(b, src[i++]);
++  }
++  porf_json_ensure(b, 1u);
++  ((u16*)b->data)[b->len++] = 34;
++}
++
++static void porf_json_emit_wstr(porf_json_buf* b, u32 ptr) {
++  const u32 len = *(u32*)(MEM + ptr);
++  const u16* src = (const u16*)(MEM + ptr + 4);
++  porf_json_ensure(b, len + 2u);
++  porf_json_emit_char(b, 34);
++  u32 i = 0;
++  while (i < len) {
++    const u16 c = src[i];
++    if (c < 0x20 || c == 34 || c == 92) {
++      porf_json_emit_esc_byte(b, (u8)c);
++      i++;
++      continue;
++    }
++    if (c >= 0xd800 && c <= 0xdfff) {
++      if (c <= 0xdbff && i + 1 < len && (src[i + 1] & 0xfc00) == 0xdc00) {
++        if (!b->wide) porf_json_widen(b);
++        porf_json_ensure(b, 2u);
++        u16* dst = (u16*)b->data + b->len;
++        dst[0] = c;
++        dst[1] = src[i + 1];
++        b->len += 2;
++        i += 2;
++        continue;
++      }
++      char esc[6];
++      esc[0] = 92; esc[1] = 'u';
++      esc[2] = porf_json_hex_lower[(c >> 12) & 15];
++      esc[3] = porf_json_hex_lower[(c >> 8) & 15];
++      esc[4] = porf_json_hex_lower[(c >> 4) & 15];
++      esc[5] = porf_json_hex_lower[c & 15];
++      porf_json_emit_ascii(b, esc, 6u);
++      i++;
++      continue;
++    }
++    if (c > 0xff && !b->wide) porf_json_widen(b);
++    if (!b->wide) {
++      const u32 start = i;
++      while (i < len) {
++        const u16 ch = src[i];
++        if (ch > 0xff || porf_json_esc_lut[ch]) break;
++        i++;
++      }
++      const u32 chunk = i - start;
++      porf_json_ensure(b, chunk + 1u);
++      u8* dst = b->data + b->len;
++      for (u32 k = 0; k < chunk; k++) dst[k] = (u8)src[start + k];
++      b->len += chunk;
++    } else {
++      const u32 start = i;
++      while (i < len) {
++        const u16 ch = src[i];
++        if (ch < 0x20 || ch == 34 || ch == 92 || (ch >= 0xd800 && ch <= 0xdfff)) break;
++        i++;
++      }
++      const u32 chunk = i - start;
++      porf_json_ensure(b, chunk + 1u);
++      memcpy((u16*)b->data + b->len, src + start, (size_t)chunk * 2u);
++      b->len += chunk;
++    }
++  }
++  porf_json_emit_char(b, 34);
++}
++
++static inline void porf_json_emit_num(porf_json_buf* b, f64 d) {
++  if (!isfinite(d)) {
++    porf_json_emit_ascii(b, "null", 4u);
++    return;
++  }
++  char tmp[32];
++  const u32 n = porf_num_to_buf(d, tmp);
++  porf_json_emit_ascii(b, tmp, n);
++}
++
++static i32 porf_json_stack_push(porf_json_buf* b, i32 depth, u8 type, u32 ptr) {
++  const u64 tag = ((u64)type << 32) | (u64)ptr;
++  for (i32 i = 0; i < depth; i++) {
++    if (b->stack[i] == tag) return 0;
++  }
++  if (depth >= b->stack_cap) {
++    const i32 next_cap = b->stack_cap * 2;
++    if (b->stack == b->stack_inline) {
++      u64* next = (u64*)malloc((size_t)next_cap * sizeof(u64));
++      if (!next) abort();
++      memcpy(next, b->stack_inline, (size_t)b->stack_cap * sizeof(u64));
++      b->stack = next;
++    } else {
++      u64* next = (u64*)realloc(b->stack, (size_t)next_cap * sizeof(u64));
++      if (!next) abort();
++      b->stack = next;
++    }
++    b->stack_cap = next_cap;
++  }
++  b->stack[depth] = tag;
++  return 1;
++}
++
++static inline i32 porf_json_call_slow(porf_json_buf* b, jsval value, jsval key, i32 depth, i32 mode, i32 wrote) {
++  jsbits argv[7] = {
++    porf_pack(value),
++    porf_pack(key),
++    porf_pack(porf_box_num((f64)depth)),
++    porf_pack(porf_box_num((f64)mode)),
++    porf_pack(porf_box_num((f64)wrote)),
++    porf_pack(b->space_val),
++    porf_pack(b->keys_val)
++  };
++  const jsval r = b->dyn_call(b->slow_fn, JV_UNDEFINED, JV_UNDEFINED, 7, argv);
++  return (i32)r.val;
++}
++
++static inline i32 porf_json_check_fast_obj(porf_json_buf* b, u32 obj, u16* out_size, u32* out_desc) {
++  if (!b->keys_undef || b->proto_has_tojson) return 0;
++  if (MEM[obj + 4] & 4u) return 0;
++  const u8 ptype = MEM[obj + 5];
++  if (ptype != ${TYPES.undefined} && !(ptype == ${TYPES.object} && *(u32*)(MEM + obj + 8) == 0u)) return 0;
++  const u16 size = *(u16*)(MEM + obj);
++  *out_size = size;
++  if (size == 0) { *out_desc = 0; return 1; }
++  const u16 shape = *(u16*)(MEM + obj + 6);
++  if (shape == 0 || porf_shape_table == 0) return 0;
++  const u32 snode = porf_shape_table + (u32)shape * 24u;
++  if (MEM[snode + 22] != 0) return 0;
++  const u32 desc = *(u32*)(MEM + snode + 8);
++  const i32 tojson_hash = b->tojson_hash;
++  for (u32 i = 0; i < size; i++) {
++    const u32 d = desc + 8u + i * 12u;
++    if (*(i32*)(MEM + d) == tojson_hash || (MEM[d + 8] & 1u) != 0) return 0;
++  }
++  *out_desc = desc;
++  return 1;
++}
++
++static i32 porf_json_fast_val(porf_json_buf* b, jsval value, i32 depth);
++
++static i32 porf_json_fast_shaped_obj(porf_json_buf* b, u32 obj, i32 depth, u16 size, u32 desc) {
++  if (size == 0) {
++    porf_json_emit_ascii(b, "{}", 2u);
++    return 1;
++  }
++  if (!porf_json_stack_push(b, depth, ${TYPES.object}, obj)) return -1;
++  porf_json_emit_char(b, '{');
++  i32 wrote = 0;
++  const i32 child_depth = depth + 1;
++  for (u32 i = 0; i < size; i++) {
++    const u32 d = desc + 8u + i * 12u;
++    if ((MEM[d + 8] & 4u) == 0) continue;
++    const u8 ktype = MEM[d + 9];
++    if (ktype == ${TYPES.symbol}) continue;
++    const u32 values = *(u32*)(MEM + obj + 12);
++    const u8 vtype = MEM[values + i + ((i >> 3) << 6)];
++    if (vtype == ${TYPES.undefined} || vtype == ${TYPES.symbol} || vtype == ${TYPES.function}) continue;
++    if (vtype == ${TYPES.bigint}) return -2;
++    const f64 vval = *(f64*)(MEM + values + 8u + i * 8u + ((i >> 3) << 3));
++    const u32 kptr = *(u32*)(MEM + d + 4);
++    const jsval v = porf_box(vval, vtype);
++
++    u16 csize = 0;
++    u32 cdesc = 0;
++    i32 fast_kind = 0; // 1 = prim, 2 = fast array, 3 = fast shaped obj
++    if (vtype == ${TYPES.bytestring} || vtype == ${TYPES.string} || vtype == ${TYPES.number} || vtype == ${TYPES.boolean} || (vtype == ${TYPES.object} && (u32)vval == 0u)) {
++      fast_kind = 1;
++    } else if (vtype == ${TYPES.array}) {
++      const u32 a = (u32)vval;
++      if (PORF_ARR_UNDERLYING(a) == 0u && !b->proto_has_tojson && !b->index_keys_used) fast_kind = 2;
++    } else if (vtype == ${TYPES.object}) {
++      if (porf_json_check_fast_obj(b, (u32)vval, &csize, &cdesc)) fast_kind = 3;
++    }
++
++    if (fast_kind != 0) {
++      if (wrote) porf_json_emit_char(b, ',');
++      if (b->has_space) porf_json_emit_indent(b, child_depth);
++      if (ktype == ${TYPES.bytestring}) porf_json_emit_bstr(b, kptr);
++        else porf_json_emit_wstr(b, kptr);
++      porf_json_emit_char(b, ':');
++      if (b->has_space) porf_json_emit_char(b, ' ');
++      i32 r = 1;
++      if (fast_kind == 1) {
++        if (vtype == ${TYPES.bytestring}) porf_json_emit_bstr(b, (u32)vval);
++        else if (vtype == ${TYPES.string}) porf_json_emit_wstr(b, (u32)vval);
++        else if (vtype == ${TYPES.number}) porf_json_emit_num(b, vval);
++        else if (vtype == ${TYPES.boolean}) porf_json_emit_ascii(b, (u32)vval ? "true" : "false", (u32)vval ? 4u : 5u);
++        else porf_json_emit_ascii(b, "null", 4u);
++      } else if (fast_kind == 3) {
++        r = porf_json_fast_shaped_obj(b, (u32)vval, child_depth, csize, cdesc);
++      } else {
++        r = porf_json_fast_val(b, v, child_depth);
++      }
++      if (r < 0) return r;
++      wrote = 1;
++    } else {
++      const i32 r = porf_json_call_slow(b, v, porf_box((f64)kptr, ktype), child_depth, 2, wrote);
++      if (r < 0) return r;
++      if (r > 0) wrote = 1;
++    }
++  }
++  if (wrote && b->has_space) porf_json_emit_indent(b, depth);
++  porf_json_emit_char(b, '}');
++  return 1;
++}
++
++static i32 porf_json_fast_val(porf_json_buf* b, jsval value, i32 depth) {
++  const i32 t = value.type;
++  if (t == ${TYPES.bytestring}) { porf_json_emit_bstr(b, (u32)value.val); return 1; }
++  if (t == ${TYPES.string}) { porf_json_emit_wstr(b, (u32)value.val); return 1; }
++  if (t == ${TYPES.number}) { porf_json_emit_num(b, value.val); return 1; }
++  if (t == ${TYPES.boolean}) { porf_json_emit_ascii(b, (u32)value.val ? "true" : "false", (u32)value.val ? 4u : 5u); return 1; }
++  if (t == ${TYPES.object} && (u32)value.val == 0u) { porf_json_emit_ascii(b, "null", 4u); return 1; }
++  if (t == ${TYPES.undefined} || t == ${TYPES.symbol} || t == ${TYPES.function}) return 0;
++  if (t == ${TYPES.bigint}) return -2;
++
++  if (t == ${TYPES.array}) {
++    const u32 a = (u32)value.val;
++    if (PORF_ARR_UNDERLYING(a) == 0u && !b->proto_has_tojson && !b->index_keys_used) {
++      if (!porf_json_stack_push(b, depth, ${TYPES.array}, a)) return -1;
++      const i32 len = PORF_ARR_LEN(a);
++      if (len == 0) {
++        porf_json_emit_ascii(b, "[]", 2u);
++        return 1;
++      }
++      porf_json_emit_char(b, '[');
++      const i32 child_depth = depth + 1;
++      for (i32 i = 0; i < len; i++) {
++        if (i > 0) porf_json_emit_char(b, ',');
++        if (b->has_space) porf_json_emit_indent(b, child_depth);
++        const u32 ent = PORF_ARR_ENT(a);
++        const i32 cap = PORF_ARR_CAP(a);
++        jsval el = JV_UNDEFINED;
++        if (i < cap) {
++          const jsbits bits = *(jsbits*)(MEM + ent + ((u64)(u32)i << 3));
++          if (bits != 0) el = porf_unpack(bits);
++        }
++        const i32 et = el.type;
++        if (et == ${TYPES.bytestring}) porf_json_emit_bstr(b, (u32)el.val);
++        else if (et == ${TYPES.string}) porf_json_emit_wstr(b, (u32)el.val);
++        else if (et == ${TYPES.number}) porf_json_emit_num(b, el.val);
++        else if (et == ${TYPES.boolean}) porf_json_emit_ascii(b, (u32)el.val ? "true" : "false", (u32)el.val ? 4u : 5u);
++        else if (et == ${TYPES.object} && (u32)el.val == 0u) porf_json_emit_ascii(b, "null", 4u);
++        else if (et == ${TYPES.undefined} || et == ${TYPES.symbol} || et == ${TYPES.function}) porf_json_emit_ascii(b, "null", 4u);
++        else if (et == ${TYPES.bigint}) return -2;
++        else if (et == ${TYPES.array} && PORF_ARR_UNDERLYING((u32)el.val) == 0u) {
++          const i32 r = porf_json_fast_val(b, el, child_depth);
++          if (r < 0) return r;
++        } else if (et == ${TYPES.object}) {
++          u16 csize = 0;
++          u32 cdesc = 0;
++          if (porf_json_check_fast_obj(b, (u32)el.val, &csize, &cdesc)) {
++            const i32 r = porf_json_fast_shaped_obj(b, (u32)el.val, child_depth, csize, cdesc);
++            if (r < 0) return r;
++          } else {
++            const i32 r = porf_json_call_slow(b, el, porf_box_num((f64)i), child_depth, 1, 0);
++            if (r < 0) return r;
++          }
++        } else {
++          const i32 r = porf_json_call_slow(b, el, porf_box_num((f64)i), child_depth, 1, 0);
++          if (r < 0) return r;
++        }
++      }
++      if (b->has_space) porf_json_emit_indent(b, depth);
++      porf_json_emit_char(b, ']');
++      return 1;
++    }
++    return porf_json_call_slow(b, value, JV_UNDEFINED, depth, 0, 0);
++  }
++
++  if (t == ${TYPES.object}) {
++    u16 size = 0;
++    u32 desc = 0;
++    if (porf_json_check_fast_obj(b, (u32)value.val, &size, &desc)) {
++      return porf_json_fast_shaped_obj(b, (u32)value.val, depth, size, desc);
++    }
++    return porf_json_call_slow(b, value, JV_UNDEFINED, depth, 0, 0);
++  }
++
++  return porf_json_call_slow(b, value, JV_UNDEFINED, depth, 0, 0);
++}
++
++${st}void porf_json_push(i32 tojson_hash, i32 proto_has_tojson, i32 index_keys_used, jsval space, jsval keys, jsval slow_fn, porf_json_dyn_fn dyn_call) {
++  porf_json_buf* b;
++  if (porf_json_depth < 8) {
++    b = &porf_json_pool[porf_json_depth];
++    if (!b->data) {
++      b->data = b->inline_buf;
++      b->cap_bytes = 4096u;
++      b->heap = 0;
++    }
++    if (!b->stack) {
++      b->stack = b->stack_inline;
++      b->stack_cap = 64;
++    }
++    b->pooled = 1;
++  } else {
++    b = (porf_json_buf*)calloc(1, sizeof(porf_json_buf));
++    if (!b) abort();
++    b->data = b->inline_buf;
++    b->cap_bytes = 4096u;
++    b->stack = b->stack_inline;
++    b->stack_cap = 64;
++    b->pooled = 0;
++  }
++  porf_json_depth++;
++  b->len = 0;
++  b->wide = 0;
++  b->tojson_hash = tojson_hash;
++  b->proto_has_tojson = (u8)(proto_has_tojson != 0);
++  b->index_keys_used = (u8)(index_keys_used != 0);
++  b->keys_val = keys;
++  b->keys_undef = (u8)(keys.type == ${TYPES.undefined});
++  b->space_val = space;
++  if (space.type == ${TYPES.bytestring} || space.type == ${TYPES.string}) {
++    b->has_space = 1;
++    b->space_ptr = (u32)space.val;
++    b->space_len = *(u32*)(MEM + b->space_ptr);
++    b->space_wide = (u8)(space.type == ${TYPES.string});
++  } else {
++    b->has_space = 0;
++    b->space_ptr = 0;
++    b->space_len = 0;
++    b->space_wide = 0;
++  }
++  b->slow_fn = slow_fn;
++  b->dyn_call = dyn_call;
++  b->prev = porf_json_cur;
++  porf_json_cur = b;
++}
++
++${st}void porf_json_pop(void) {
++  porf_json_buf* b = porf_json_cur;
++  if (!b) return;
++  porf_json_cur = b->prev;
++  porf_json_depth--;
++  if (b->heap && (!b->pooled || b != &porf_json_pool[0] || b->cap_bytes > 262144u)) {
++    free(b->data);
++    b->data = b->inline_buf;
++    b->cap_bytes = 4096u;
++    b->heap = 0;
++  }
++  if (b->stack != b->stack_inline) {
++    free(b->stack);
++    b->stack = b->stack_inline;
++    b->stack_cap = 64;
++  }
++  if (!b->pooled) free(b);
++}
++
++${st}i32 porf_json_serialize_fast(jsval value, i32 depth) {
++  return porf_json_fast_val(porf_json_cur, value, depth);
++}
++
++${st}i32 porf_json_cur_stack_push(i32 depth, jsval value) {
++  return porf_json_stack_push(porf_json_cur, depth, (u8)value.type, (u32)value.val);
++}
++
++${st}void porf_json_put_char(i32 c) { porf_json_emit_char(porf_json_cur, (u8)c); }
++
++${st}void porf_json_put_lit(const char* s, u32 n) { porf_json_emit_ascii(porf_json_cur, s, n); }
++
++${st}void porf_json_put_raw(jsval str) {
++  porf_json_buf* b = porf_json_cur;
++  const u32 ptr = (u32)str.val;
++  const u32 len = *(u32*)(MEM + ptr);
++  if (str.type == ${TYPES.string}) {
++    if (!b->wide) porf_json_widen(b);
++    porf_json_ensure(b, len);
++    memcpy((u16*)b->data + b->len, MEM + ptr + 4, (size_t)len * 2u);
++    b->len += len;
++  } else {
++    porf_json_emit_ascii(b, (const char*)(MEM + ptr + 4), len);
++  }
++}
++
++${st}void porf_json_put_str(jsval str) {
++  if (str.type == ${TYPES.bytestring}) porf_json_emit_bstr(porf_json_cur, (u32)str.val);
++    else porf_json_emit_wstr(porf_json_cur, (u32)str.val);
++}
++
++${st}void porf_json_put_num(f64 d) { porf_json_emit_num(porf_json_cur, d); }
++
++${st}void porf_json_put_indent(i32 depth) { porf_json_emit_indent(porf_json_cur, depth); }
++
++${st}jsval porf_json_finish(void) {
++  porf_json_buf* b = porf_json_cur;
++  if (!b->wide) {
++    const u32 s = porf_bstr_new(b->len);
++    if (b->len) memcpy(MEM + s + 4, b->data, b->len);
++    return porf_box((f64)s, ${TYPES.bytestring});
++  }
++  const u32 s = porf_alloc(4u + b->len * 2u, ${TYPES.string});
++  *(u32*)(MEM + s) = b->len;
++  if (b->len) memcpy(MEM + s + 4, b->data, (size_t)b->len * 2u);
++  return porf_box((f64)s, ${TYPES.string});
++}
++
++
+ ${st}jsval porf_num_to_fixed(f64 d, i32 f) {
+   if (!(fabs(d) < 1e21)) return porf_num_to_str(d);
+   if (d == 0) d = 0;

@@ -11,6 +11,7 @@ Claude Code, which has to be disclosed.
 Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
 `fs-watch` is stacked on `process-signals`. Each reproduction in
 `.scratch/porf-up/repro/` was compiled and run on untouched `728a70c` and on the branch.
+Patches `14`–`20` are tracked in `patches/porffor/`.
 
 | Branch | Reproduction | Node | `728a70c` | Branch |
 | --- | --- | --- | --- | --- |
@@ -21,6 +22,12 @@ Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
 | `async-annotated-thenables` | `async.ts` | `ok` | `undefined` | `ok` |
 | `fs-watch` | `watch.js` | 3 ms CPU | 675 ms CPU | 1 ms CPU |
 | `uws-detach-close` | `verify.py` (30×10 bursts, 6 modes) | — | up to 41/300 failed (`tcp/rst`) | 1800/1800 passed |
+| `lazy-tls-root-certificates` | `node:tls` import (median of 10) | — | 42.96 ms | 6.41 ms |
+| `uv-posix-spawn` | 210 MB RSS spawn (50× PATH) | — | 8.52 ms (`clone` 4,689 µs) | 2.72 ms (`clone` 37 µs) |
+| `gc-idle-nursery` | 30 MB live, 1.5 s pause | — | 5 `madvise` calls | 2 `madvise` calls |
+| `http-fs-readfile-fastpath` | `readFileSync` 5.7 KB; `paseo-worker` `.rela.dyn` | — | 16.41 µs (8 syscalls); 2.19 MB | 10.73 µs (4 syscalls); 288 B + 12 KB `.relr.dyn` |
+| `json-stringify-fastpath` | 89 KB diff payload | 444 µs | 2,533 µs | 373 µs |
+| `uws-chunked-sendmsg` | 2.56 MB (40×64 KB chunks) | — | 1,745 writes, 3.81 ms/req | 935 writes (-46.4%), 3.55 ms/req |
 
 Send `stream-web-adapters` first: it is a regression in the latest release and easy to
 check. A search of open and closed issues found no report of the first four.
@@ -69,8 +76,11 @@ process.stdout.on('error', e => console.error(e.code));
 process.stdout.write('x\n');
 ```
 
-- Cause: the result of `fflush` and of `writeFd` is ignored.
-- Fix: return the error, pass it to the callback, and emit `error`.
+- Cause: `writeFd` ignored errors, and under glibc `_IOLBF`, `fwrite` can return `n` when
+  `write(1)` fails with `EPIPE` while `fflush` returns `0` (dropping errors on writes after
+  prior output).
+- Fix (patch `07`): flush `stdout`/`stderr` first to preserve ordering, write via `write(2)`,
+  return `errno` from `writeFd`, pass the error to the callback, and emit `'error'`.
 
 ## `async-annotated-thenables`
 
@@ -109,6 +119,84 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
 - Verified: 30×10 concurrent WS Upgrade+Ping+Close bursts across 6 TCP/Unix modes went
   from up to 41/300 failures (`tcp/rst`) to 1800/1800 passing.
 - Not tested: macOS (`kqueue`).
+
+## `lazy-tls-root-certificates`
+
+- Patch `15` (`runtime/node/tls.js`).
+- Cause: importing `node:tls` eagerly reads and parses `/etc/ssl/certs/ca-certificates.crt`.
+- Fix: back `rootCertificates` with a `Proxy` over a lazily populated frozen array
+  (`loadRootCertificates`), preserving `tls.rootCertificates === namedRootCertificates`,
+  `Array.isArray`, `Object.isFrozen`, immutability, and `getCACertificates(...)` parity.
+- Measured: `node:tls` import startup `42.96 → 6.41 ms` (median of 10, 6.7× faster; 0 cert
+  files opened on import).
+
+## `uv-posix-spawn`
+
+- Patch `16` (`runtime/node/internal/uv.js`, `runtime/node/process.js`).
+- Cause: libuv `< 1.53` on Linux spawns children with `fork()` (scaling with parent RSS),
+  and `process.versions.uv` was hardcoded instead of reporting `uv_version_string()`.
+- Fix: report `uv_version_string()` in `process.versions.uv`; on Linux glibc with
+  `SYS_pidfd_open`, spawn via `posix_spawn`/`posix_spawnp` (`POSIX_SPAWN_USEVFORK`,
+  `POSIX_SPAWN_SETSID`, `posix_spawn_file_actions_addchdir_np`, custom `env.PATH`,
+  `socketpair` pipes) with `pidfd_open` + `uv_poll_t` reaping, falling back to `uv_spawn`
+  for `uid`/`gid`, inherited stream handles, or `ENOEXEC`.
+- Measured at 210 MB RSS (50× PATH / 50× abs): PATH spawn `8.52 → 2.72 ms` (3.1× faster),
+  abs `8.79 → 2.70 ms`, parent `clone`/`clone3` `4,689 → 37 µs/spawn` (126× faster).
+- Not tested: macOS, musl.
+
+## `gc-idle-nursery`
+
+- Patch `17` (`compiler/render.js`).
+- Cause: idle GC ran after 1 s, nurseries shrank below 8 MB on `>16 MB` live heaps, and
+  `porf_gc_discard_free_runs` called `madvise` on every 1-page free run (`min_run = 1u`).
+- Fix: raise `porf_gc_idle_due` delay from `1000 ms` to `5000 ms`, enforce
+  `min_nursery >= 8 MB` when `porf_gc_last_live_bytes > 16 MB` in `porf_gc_cycle` and
+  `porf_gc_idle`, and raise `porf_gc_discard_free_runs` `min_run` to `128u` (`>16 MB` live)
+  or `32u` otherwise.
+- Measured (30 MB live, 1.5 s pause): `madvise` calls `5 → 2`.
+
+## `http-fs-readfile-fastpath`
+
+- Patch `18` (`runtime/node/http.js`, `runtime/node/internal/uws.js`,
+  `runtime/node/internal/fs/binding.js`, `compiler/index.js`).
+- HTTP: move `REQ_STATE`/`RES_STATE` defaults onto `I`/`R` prototypes (skipping per-request
+  50-property `Object.assign`), gate `host` extraction in `uws.js` to `bufferBodies` apps,
+  and skip `nextTick` in `U.end` when no `prefinish`/`finish`/`close` listeners or unread
+  body exist (`c=8, n=4000` median `5,727 → 5,965 rps`, peak `6,215 rps`).
+- `fs.readFileSync`: replace `fdopen`+`fread` slurp in `PORF_FS_READFILE` with `fstat` +
+  `malloc` + `read()` loop (growing-buffer fallback for `st_size == 0` / non-regular fds):
+  5,747 B file `16.41 → 10.73 µs` (1.53× faster), `8 → 4` syscalls/file (`-49.6%`, `0 fcntl`).
+- Relocations: add `-fvisibility=hidden` and Linux `-Wl,-z,pack-relative-relocs` (`DT_RELR`,
+  non-musl); `paseo-worker` `.rela.dyn` fell `2.19 MB → 288 B` + `12 KB` `.relr.dyn` (178×
+  smaller).
+
+## `json-stringify-fastpath`
+
+- Patch `19` (`compiler/builtins/_internal_object.ts`, `compiler/builtins/json.ts`,
+  `compiler/render.js`).
+- Cause: two-pass `JSON.stringify` traversed `>4 KB` inputs twice, allocated `Object.keys`
+  and number strings per node, and escaped strings char-by-char.
+- Fix: single-pass growable C buffer (`porf_json_buf`, 4 KB inline stack pool, in-place
+  Latin-1→UTF-16 widening, dynamic cycle stack, exception-safe `porf_json_pop`), zero-alloc
+  `porf_num_to_buf`, LUT+`memcpy` escaping, and direct shaped-object/array C traversal with
+  JS fallback (`__Porffor_json_serializeSlow`) for `toJSON`, getters, custom prototypes,
+  index keys, `Proxy`, `JSON.rawJSON`, boxed primitives, and replacers.
+- Parity fixes vs Node 24: single `toJSON` invocation on `>4 KB` outputs, wide Unicode
+  `space` strings, and boxed `new String(...)` `space` (100% byte-for-byte identical across
+  60+ differential cases).
+- Measured (89.2 KB diff payload): `2,533 → 373 µs` (6.8× faster; 1.19× faster than Node 24
+  at `444 µs`).
+
+## `uws-chunked-sendmsg`
+
+- Patch `20` (`compiler/uwebsockets/porf_uws.cpp`).
+- Cause: chunked HTTP writes emitted `<hex>\r\n`, payload, and `\r\n` separately (2 write
+  syscalls per 64 KB chunk).
+- Fix: coalesce `>= 16 KB` plain-TCP chunked writes into one `sendmsg(..., MSG_NOSIGNAL)`
+  scatter-gather call (`write_chunk_vec`), handing partial/backpressure tails to
+  `AsyncSocket::write`, and mirror `HTTP_HEAD_ENDED` in `Slot`.
+- Measured (2.56 MB = 40×64 KB chunks): `-46.4%` write syscalls (`1,745 sendto → 821 sendmsg`
+  + `114 sendto = 935`), median wall `3.81 → 3.55 ms/req` (`-6.7%`).
 
 ## `render`: large dispatch switch
 
