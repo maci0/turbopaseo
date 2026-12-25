@@ -17,8 +17,8 @@ PORFFOR_KEY := $(shell cat "$(ROOT)/porffor-revision" "$(PATCH_DIR)"/porffor/*.p
 PORFFOR_DIR ?= $(ROOT)/.scratch/porffor/$(PORFFOR_KEY)
 PORF ?= $(NODE) --max-old-space-size=8192 --experimental-import-text $(PORFFOR_DIR)/runtime/index.js
 PORFFOR_JOBS ?= 4
-PORFFOR_OPT ?= -O2 -s -j=$(PORFFOR_JOBS)
-PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT) --compress-data
+PORFFOR_OPT ?= -O2 -s -j=$(PORFFOR_JOBS) --compress-data
+PORFFOR_WORKER_OPT ?= $(PORFFOR_OPT)
 NPM ?= npm
 NODE ?= node
 

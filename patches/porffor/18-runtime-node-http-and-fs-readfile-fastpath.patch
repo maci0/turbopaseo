@@ -1,0 +1,217 @@
+diff --git a/compiler/index.js b/compiler/index.js
+index 676ca95..3f48912 100644
+--- a/compiler/index.js
++++ b/compiler/index.js
+@@ -179,8 +179,8 @@ export default (code, module = Prefs.module, opts = {}) => {
+       }
+       const linkStripArgs = process.platform === 'darwin' ?
+         [ '-Wl,-stack_size,0x4000000', ...(Prefs.d ? [] : [ '-Wl,-dead_strip', '-Wl,-dead_strip_dylibs', '-Wl,-x', '-Wl,-exported_symbol,_main', '-Wl,-no_compact_unwind' ]) ] :
+-        [ '-Wl,--gc-sections' ];
+-      const darwinReleaseCompileArgs = process.platform === 'darwin' && !Prefs.d ? [ '-fvisibility=hidden' ] : [];
++        [ '-Wl,--gc-sections', ...(process.platform === 'linux' && !Prefs.musl ? [ '-Wl,-z,pack-relative-relocs' ] : []) ];
++      const releaseCompileArgs = (process.platform === 'darwin' || process.platform === 'linux') && !Prefs.d && !isTinyCC ? [ '-fvisibility=hidden' ] : [];
+       const libs = linkFlags(cg.linkLibs);
+       // headers-only uses too: unused helpers kept at -O0 still reference it, and the archive links only what is used
+       const adaLib = usesAda ? ada.adaBuild(cxx.join(' ')) : null;
+@@ -194,7 +194,7 @@ export default (code, module = Prefs.module, opts = {}) => {
+         '-fno-ident', '-ffunction-sections', '-fdata-sections',
+         // js arithmetic rounds every op, no fused multiply-add
+         '-ffp-contract=off',
+-        ...darwinReleaseCompileArgs,
++        ...releaseCompileArgs,
+         ...compilerArgs,
+         // linux has no continuous mode without it, and only compiles take it
+         ...(Prefs.pgoGen && process.platform !== 'darwin' ? [ '-mllvm', '-runtime-counter-relocation' ] : []),
+diff --git a/runtime/node/http.js b/runtime/node/http.js
+index fae05df..3613465 100644
+--- a/runtime/node/http.js
++++ b/runtime/node/http.js
+@@ -759,6 +759,8 @@ const RES_STATE = {
+   _outHeaders: null, _keepAliveTimeout: 0, _needDrain: false, statusCode: 200, statusMessage: undefined, _sent100: false, _expect_continue: false,
+   _status: '', _list: null, _buffered: null, _bytesWritten: 0, _finishEmitted: false, _total: -1, _closeConnection: false, _requestDone: true, _responseDone: false
+ };
++Object.assign(I, REQ_STATE);
++Object.assign(R, RES_STATE);
+ 
+ const HAS_BODY = 1, UPGRADE = 2, CLOSE_REQUESTED = 4, HTTP_1_0 = 8, NO_HOST = 16;
+ 
+@@ -768,8 +770,9 @@ S._uwsRequest = function (socket, slot, method, url, raw, flags) {
+   socket._requests++;
+   socket._timer?.refresh();
+ 
+-  const req = this.IncomingMessage === IncomingMessage ? Object.create(I) : new this.IncomingMessage(socket);
+-  Object.assign(req, REQ_STATE);
++  const customReq = this.IncomingMessage !== IncomingMessage;
++  const req = customReq ? new this.IncomingMessage(socket) : Object.create(I);
++  if (customReq) Object.assign(req, REQ_STATE);
+   req.trailers = {};
+   req.rawTrailers = [];
+   req.socket = socket;
+@@ -783,7 +786,7 @@ S._uwsRequest = function (socket, slot, method, url, raw, flags) {
+     req.httpVersionMinor = 0;
+   }
+   req._response = null;
+-  if (!hasBody && this.IncomingMessage !== IncomingMessage) req.push(null);
++  if (!hasBody && customReq) req.push(null);
+ 
+   if ((flags & UPGRADE) !== 0) {
+     const event = method === 'CONNECT' ? 'connect' : 'upgrade';
+@@ -794,8 +797,9 @@ S._uwsRequest = function (socket, slot, method, url, raw, flags) {
+     }
+   }
+ 
+-  const res = this.ServerResponse === ServerResponse ? Object.create(R) : new this.ServerResponse(req);
+-  Object.assign(res, RES_STATE);
++  const customRes = this.ServerResponse !== ServerResponse;
++  const res = customRes ? new this.ServerResponse(req) : Object.create(R);
++  if (customRes) Object.assign(res, RES_STATE);
+   res.outputData = [];
+   res._server = this;
+   res._slot = slot;
+@@ -1180,9 +1184,17 @@ U.end = function (chunk, encoding, callback) {
+     else uws.end(this._slot, this._status, this._list, body, !this._hasBody, this._total, this._closeConnection);
+   this._headerSent = true;
+   this._maybeRelease();
++  const req = this.req;
++  const needDump = !req._consuming && (!req.complete || (req._events !== undefined && (req._events.end !== undefined || req._events.close !== undefined)));
++  const ev = this._events;
++  if (!needDump && (ev === undefined || (ev.prefinish === undefined && ev.finish === undefined && ev.close === undefined))) {
++    this._finishEmitted = true;
++    this.destroyed = true;
++    this._closed = true;
++    return this;
++  }
+   nextTick(() => {
+     // drop an unread body like node's _dump, and end a bodiless request once anything listens for that
+-    const req = this.req;
+     if (!req._consuming && (!req.complete || req.listenerCount('end') + req.listenerCount('close') > 0)) req._dump();
+     this.emit('prefinish');
+     this._finishEmitted = true;
+diff --git a/runtime/node/internal/fs/binding.js b/runtime/node/internal/fs/binding.js
+index 93c0fc6..c790e6e 100644
+--- a/runtime/node/internal/fs/binding.js
++++ b/runtime/node/internal/fs/binding.js
+@@ -173,21 +173,64 @@ static void porf_fs_run(void *arg) {
+       break;
+     // mode becomes 1 once the file is open
+     case PORF_FS_READFILE: {
+-      const i32 fd = o->path ? open(o->path, o->flags | O_CLOEXEC) : dup(o->fd);
+-      FILE *f = fd < 0 ? NULL : fdopen(fd, "rb");
+-      o->mode = f != NULL;
+-      if (!f) r = -1;
+-        else if (fstat(fd, &st) == 0 && (S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && st.st_size > 2147483647))) {
+-          fclose(f);
++      const i32 fd = o->path ? open(o->path, o->flags | O_CLOEXEC) : o->fd;
++      o->mode = fd >= 0;
++      if (fd < 0) {
++        r = -1;
++        if (!o->path) errno = EBADF;
++        break;
++      }
++      const i32 st_ok = fstat(fd, &st) == 0;
++      if (st_ok && (S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && st.st_size > 2147483647))) {
++        r = -1;
++        errno = S_ISDIR(st.st_mode) ? EISDIR : EFBIG;
++      } else {
++        const i32 known_reg = st_ok && S_ISREG(st.st_mode) && st.st_size > 0;
++        size_t cap = known_reg ? (size_t)st.st_size : 8192, n = 0;
++        char *buf = malloc(cap);
++        if (!buf) {
+           r = -1;
+-          errno = S_ISDIR(st.st_mode) ? EISDIR : EFBIG;
++          errno = ENOMEM;
+         } else {
+-          o->data = porf_node_slurp(f, &o->data_len);
+-          if (ferror(f)) r = -1;
+-          const i32 e = errno;
+-          fclose(f);
+-          errno = e;
++          for (;;) {
++            if (n == cap) {
++              if (known_reg) break;
++              cap *= 2;
++              char *next = realloc(buf, cap);
++              if (!next) {
++                free(buf);
++                buf = NULL;
++                r = -1;
++                errno = ENOMEM;
++                break;
++              }
++              buf = next;
++            }
++            ssize_t got;
++            do got = read(fd, buf + n, cap - n);
++            while (got < 0 && errno == EINTR);
++            if (got < 0) {
++              const i32 e = errno;
++              free(buf);
++              buf = NULL;
++              r = -1;
++              errno = e;
++              break;
++            }
++            if (got == 0) break;
++            n += (size_t)got;
++          }
++          if (buf) {
++            o->data = buf;
++            o->data_len = n;
++          }
+         }
++      }
++      if (o->path) {
++        const i32 e = errno;
++        close(fd);
++        errno = e;
++      }
+       break;
+     }
+     case PORF_FS_WRITEFILE: {
+diff --git a/runtime/node/internal/uws.js b/runtime/node/internal/uws.js
+index eebc8a3..56e6c04 100644
+--- a/runtime/node/internal/uws.js
++++ b/runtime/node/internal/uws.js
+@@ -26,17 +26,20 @@ size_t porf_uws_remote(int conn, char *buf, size_t cap, int *port);
+ 
+ jsval porf_uws_request_fn;
+ jsval porf_uws_event_fn;
++static u8 *porf_uws_want_host;
++static int porf_uws_want_host_cap;
+ 
+-// headers as one "name\\0value\\0..." bytestring split only if read, plus the host on its own
++// headers as one "name\\0value\\0..." bytestring split only if read, plus the host when requested
+ void porf_uws_on_request(int app, int conn, int slot, const char *method, size_t method_len, const char *url, size_t url_len,
+   const char **headers, const size_t *header_lens, int header_count, int flags, const char *body, size_t body_len) {
+   size_t total = 0;
+   for (int i = 0; i < header_count; i++) total += header_lens[i] + 1;
+   const u32 blob = porf_bstr_new((u32)total);
+   char *out = (char*)(MEM + blob + 4);
++  const int want_host = app >= 0 && app < porf_uws_want_host_cap && porf_uws_want_host[app];
+   jsbits host = JV_UNDEFINED_BITS;
+   for (int i = 0; i < header_count; i++) {
+-    if ((i & 1) == 0 && header_lens[i] == 4 && memcmp(headers[i], "host", 4) == 0 && host == JV_UNDEFINED_BITS)
++    if (want_host && (i & 1) == 0 && header_lens[i] == 4 && memcmp(headers[i], "host", 4) == 0 && host == JV_UNDEFINED_BITS)
+       host = porf_pack(porf_bstr_of(headers[i + 1], (u32)header_lens[i + 1]));
+     memcpy(out, headers[i], header_lens[i]);
+     out += header_lens[i];
+@@ -187,7 +190,18 @@ porf_gc_native_root_add(porf_jv_val(${event}), porf_jv_type(${event}));`;
+ export const createApp = (bufferBodies, server, ssl = false) => {
+   if (apps.length === 0) init();
+   let id = 0;
+-  Porffor.c`${id} = porf_uws_app_new(porf_uv_loop, (int)porf_jv_val(${bufferBodies}), (int)porf_jv_val(${ssl}));`;
++  Porffor.c`{
++  const int want = (int)porf_jv_val(${bufferBodies});
++  const int app = porf_uws_app_new(porf_uv_loop, want, (int)porf_jv_val(${ssl}));
++  if (app >= porf_uws_want_host_cap) {
++    const int next = app < 8 ? 8 : (app + 1) * 2;
++    porf_uws_want_host = realloc(porf_uws_want_host, (size_t)next);
++    memset(porf_uws_want_host + porf_uws_want_host_cap, 0, (size_t)(next - porf_uws_want_host_cap));
++    porf_uws_want_host_cap = next;
++  }
++  if (app >= 0) porf_uws_want_host[app] = want != 0;
++  ${id} = app;
++}`;
+   adopt(id, server);
+   return id;
+ };

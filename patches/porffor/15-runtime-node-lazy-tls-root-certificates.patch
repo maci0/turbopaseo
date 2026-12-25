@@ -1,0 +1,73 @@
+diff --git a/runtime/node/tls.js b/runtime/node/tls.js
+index f7f9b7b..5dcac8a 100644
+--- a/runtime/node/tls.js
++++ b/runtime/node/tls.js
+@@ -741,12 +741,65 @@ const caCertificates = (useSystem, useExtra) => {
+   return list.split(/\n(?=-----BEGIN)/).filter(Boolean).map(pem => pem.trimEnd());
+ };
+ 
+-// no bundled store
+-export const rootCertificates = Object.freeze(caCertificates(1, 0));
++// no bundled store; loaded on first access so importing node:tls stays cheap
++let rootCertsLoaded = false;
++const rootCertsTarget = [];
++const loadRootCertificates = () => {
++  if (!rootCertsLoaded) {
++    rootCertsLoaded = true;
++    const certs = caCertificates(1, 0);
++    for (let i = 0; i < certs.length; i++) rootCertsTarget.push(certs[i]);
++    Object.freeze(rootCertsTarget);
++  }
++  return rootCertsTarget;
++};
++
++export const rootCertificates = new Proxy(rootCertsTarget, {
++  get(target, prop) {
++    loadRootCertificates();
++    return Reflect.get(target, prop, target);
++  },
++  has(target, prop) {
++    loadRootCertificates();
++    return Reflect.has(target, prop);
++  },
++  ownKeys(target) {
++    loadRootCertificates();
++    return Reflect.ownKeys(target);
++  },
++  getOwnPropertyDescriptor(target, prop) {
++    loadRootCertificates();
++    return Reflect.getOwnPropertyDescriptor(target, prop);
++  },
++  set() {
++    loadRootCertificates();
++    return false;
++  },
++  defineProperty() {
++    loadRootCertificates();
++    return false;
++  },
++  deleteProperty() {
++    loadRootCertificates();
++    return false;
++  },
++  isExtensible(target) {
++    loadRootCertificates();
++    return Reflect.isExtensible(target);
++  },
++  preventExtensions(target) {
++    loadRootCertificates();
++    return Reflect.preventExtensions(target);
++  },
++  setPrototypeOf() {
++    loadRootCertificates();
++    return false;
++  }
++});
+ 
+ export const getCACertificates = (type = 'default') => {
+   validateOneOf(type, 'type', [ 'default', 'system', 'bundled', 'extra' ]);
+-  if (type === 'bundled') return rootCertificates;
++  if (type === 'bundled') return loadRootCertificates();
+   return caCertificates(type !== 'extra' ? 1 : 0, type !== 'system' ? 1 : 0);
+ };
+ 

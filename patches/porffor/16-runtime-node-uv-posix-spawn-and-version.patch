@@ -1,0 +1,387 @@
+diff --git a/runtime/node/internal/uv.js b/runtime/node/internal/uv.js
+index dda0514..cc822fe 100644
+--- a/runtime/node/internal/uv.js
++++ b/runtime/node/internal/uv.js
+@@ -7,6 +7,18 @@ Porffor.link`static libuv`;
+ 
+ Porffor.c`
+ #include <uv.h>
++#if defined(__linux__) && defined(__GLIBC__)
++#include <spawn.h>
++#include <sys/syscall.h>
++#include <sys/socket.h>
++#include <fcntl.h>
++#ifndef POSIX_SPAWN_SETSID
++#define POSIX_SPAWN_SETSID 0x80
++#endif
++#ifndef POSIX_SPAWN_USEVFORK
++#define POSIX_SPAWN_USEVFORK 0x40
++#endif
++#endif
+ 
+ enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_RECV, PORF_UV_SEND, PORF_UV_SIGNAL, PORF_UV_FS_EVENT };
+ 
+@@ -23,8 +35,13 @@ static void porf_uv_push(i32 kind, i32 id, i64 status, char *data, size_t len) {
+ }
+ 
+ typedef struct {
+-  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_udp_t udp; uv_signal_t signal; uv_fs_event_t fs_event; } h;
++  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_poll_t poll; uv_udp_t udp; uv_signal_t signal; uv_fs_event_t fs_event; } h;
+   i32 id;
++#if defined(__linux__) && defined(__GLIBC__)
++  i32 spawn_state;
++  i32 spawn_pidfd;
++  pid_t spawn_pid;
++#endif
+ } porf_uv_handle;
+ 
+ typedef struct { uv_write_t req; char data[]; } porf_uv_write;
+@@ -83,6 +100,10 @@ static void porf_uv_shutdown_cb(uv_shutdown_t *req, i32 status) {
+ }
+ 
+ static void porf_uv_close_cb(uv_handle_t *h) {
++#if defined(__linux__) && defined(__GLIBC__)
++  porf_uv_handle *ph = (porf_uv_handle*)h;
++  if (ph->spawn_state == 1 && ph->spawn_pidfd >= 0) close(ph->spawn_pidfd);
++#endif
+   porf_uv_push(PORF_UV_CLOSE, PORF_UV_ID(h), 0, NULL, 0);
+   free(h);
+ }
+@@ -177,8 +198,241 @@ static i32 porf_uv_queue(i32 id, void (*run)(void*), void *arg) {
+   return err;
+ }
+ 
++#if defined(__linux__) && defined(__GLIBC__) && defined(SYS_pidfd_open)
++static i32 porf_uv_pidfd_ok = -1;
++static i32 porf_uv_has_pidfd(void) {
++  if (porf_uv_pidfd_ok < 0) {
++    const i32 fd = (i32)syscall(SYS_pidfd_open, getpid(), 0);
++    if (fd >= 0) {
++      close(fd);
++      porf_uv_pidfd_ok = 1;
++    } else {
++      porf_uv_pidfd_ok = 0;
++    }
++  }
++  return porf_uv_pidfd_ok;
++}
++
++static void porf_uv_pspawn_poll_cb(uv_poll_t *p, int status, int events) {
++  porf_uv_handle *h = (porf_uv_handle*)p;
++  if (h->spawn_pid <= 0) return;
++  int ws = 0;
++  pid_t r;
++  do r = waitpid(h->spawn_pid, &ws, WNOHANG);
++  while (r < 0 && errno == EINTR);
++  if (r == 0) return;
++  uv_poll_stop(p);
++  h->spawn_pid = 0;
++  i64 exit_status = 0;
++  i32 term_signal = 0;
++  if (r > 0) {
++    if (WIFEXITED(ws)) exit_status = WEXITSTATUS(ws);
++    else if (WIFSIGNALED(ws)) term_signal = WTERMSIG(ws);
++  }
++  porf_uv_push(PORF_UV_EXIT, h->id, exit_status, NULL, term_signal);
++}
++
++static const char *porf_uv_env_path(char **env) {
++  if (!env) return getenv("PATH");
++  for (char **p = env; *p; p++) {
++    if (strncmp(*p, "PATH=", 5) == 0) return *p + 5;
++  }
++  return NULL;
++}
++
++static char *porf_uv_resolve_path(const char *file, const char *path, i32 *err_out) {
++  if (!path) path = "/bin:/usr/bin";
++  const size_t flen = strlen(file);
++  i32 saw_eacces = 0;
++  const char *p = path;
++  for (;;) {
++    const char *colon = strchr(p, ':');
++    const size_t dlen = colon ? (size_t)(colon - p) : strlen(p);
++    const char *dir = dlen ? p : ".";
++    const size_t use_dlen = dlen ? dlen : 1;
++    char *cand = malloc(use_dlen + 1 + flen + 1);
++    if (!cand) { *err_out = ENOMEM; return NULL; }
++    memcpy(cand, dir, use_dlen);
++    cand[use_dlen] = '/';
++    memcpy(cand + use_dlen + 1, file, flen + 1);
++    struct stat st;
++    if (access(cand, X_OK) == 0 && stat(cand, &st) == 0 && !S_ISDIR(st.st_mode)) return cand;
++    if (errno == EACCES) saw_eacces = 1;
++    free(cand);
++    if (!colon) break;
++    p = colon + 1;
++  }
++  *err_out = saw_eacces ? EACCES : ENOENT;
++  return NULL;
++}
++
++// returns 0 on success, <0 on uv error (spawn_state=2), 1 to fall back to uv_spawn
++static i32 porf_uv_posix_spawn(porf_uv_handle *h, const char *file, char **args, char **env, const char *cwd, i32 count, const i32 *modes, porf_uv_handle **pipes, i32 detached, i32 uid, i32 gid, i32 *pid) {
++  if (uid >= 0 || gid >= 0 || !*file || !porf_uv_has_pidfd()) return 1;
++#if !(__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29))
++  if (*cwd) return 1;
++#endif
++  for (i32 i = 0; i < count; i++) if (modes[i] == -4) return 1;
++
++  char *resolved = NULL;
++  const char *spawn_file = file;
++  i32 use_abs = strchr(file, '/') != NULL;
++  if (!use_abs && env) {
++    const char *epath = porf_uv_env_path(env);
++    const char *ppath = getenv("PATH");
++    const i32 same = (!epath && !ppath) || (epath && ppath && strcmp(epath, ppath) == 0);
++    if (!same) {
++      if (*cwd) return 1;
++      i32 rerr = 0;
++      resolved = porf_uv_resolve_path(file, epath, &rerr);
++      if (!resolved) {
++        h->spawn_state = 2;
++        return uv_translate_sys_error(rerr);
++      }
++      spawn_file = resolved;
++      use_abs = 1;
++    }
++  }
++
++  i32 *parent_fds = count > 0 ? malloc((size_t)count * sizeof(i32)) : NULL;
++  i32 *close_fds = count > 0 ? malloc((size_t)count * sizeof(i32)) : NULL;
++  if (count > 0 && (!parent_fds || !close_fds)) {
++    free(parent_fds);
++    free(close_fds);
++    free(resolved);
++    h->spawn_state = 2;
++    return UV_ENOMEM;
++  }
++  for (i32 i = 0; i < count; i++) parent_fds[i] = close_fds[i] = -1;
++
++  posix_spawn_file_actions_t actions;
++  posix_spawnattr_t attr;
++  posix_spawn_file_actions_init(&actions);
++  posix_spawnattr_init(&attr);
++
++  i32 rc = 0;
++  const i32 min_tmp_fd = count < 3 ? 3 : count;
++  for (i32 i = 0; i < count; i++) {
++    if (modes[i] == -1 || modes[i] == -3) {
++      int sv[2];
++      if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) { rc = errno; goto fail; }
++      parent_fds[i] = sv[0];
++      if (sv[1] < min_tmp_fd) {
++        const i32 dupfd = fcntl(sv[1], F_DUPFD_CLOEXEC, min_tmp_fd);
++        close(sv[1]);
++        if (dupfd < 0) { rc = errno; goto fail; }
++        sv[1] = dupfd;
++      }
++      close_fds[i] = sv[1];
++      rc = posix_spawn_file_actions_adddup2(&actions, sv[1], i);
++      if (rc) goto fail;
++    } else if (modes[i] == -2) {
++      if (i < 3) {
++        rc = posix_spawn_file_actions_addopen(&actions, i, "/dev/null", O_RDWR, 0);
++        if (rc) goto fail;
++      }
++    } else {
++      const i32 src = modes[i];
++      const i32 fflags = fcntl(src, F_GETFD);
++      if (fflags < 0) { rc = errno; goto fail; }
++      if (src != i || (fflags & FD_CLOEXEC) != 0) {
++        i32 use_fd = src;
++        if (src < min_tmp_fd || src == i) {
++          use_fd = fcntl(src, F_DUPFD_CLOEXEC, min_tmp_fd);
++          if (use_fd < 0) { rc = errno; goto fail; }
++          close_fds[i] = use_fd;
++        }
++        rc = posix_spawn_file_actions_adddup2(&actions, use_fd, i);
++        if (rc) goto fail;
++      }
++    }
++  }
++#if __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)
++  if (*cwd) {
++    rc = posix_spawn_file_actions_addchdir_np(&actions, cwd);
++    if (rc) goto fail;
++  }
++#endif
++
++  sigset_t sigdef, sigmask;
++  sigfillset(&sigdef);
++  sigemptyset(&sigmask);
++  short sflags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_USEVFORK;
++  if (detached) sflags |= POSIX_SPAWN_SETSID;
++  posix_spawnattr_setflags(&attr, sflags);
++  posix_spawnattr_setsigdefault(&attr, &sigdef);
++  posix_spawnattr_setsigmask(&attr, &sigmask);
++
++  fflush(stdout);
++  fflush(stderr);
++  pid_t child = 0;
++  char **use_env = env ? env : environ;
++  rc = use_abs
++    ? posix_spawn(&child, spawn_file, &actions, &attr, args, use_env)
++    : posix_spawnp(&child, spawn_file, &actions, &attr, args, use_env);
++
++  posix_spawn_file_actions_destroy(&actions);
++  posix_spawnattr_destroy(&attr);
++  free(resolved);
++  for (i32 i = 0; i < count; i++) if (close_fds[i] >= 0) close(close_fds[i]);
++  free(close_fds);
++
++  if (rc != 0) {
++    for (i32 i = 0; i < count; i++) if (parent_fds[i] >= 0) close(parent_fds[i]);
++    free(parent_fds);
++    if (rc == ENOEXEC) return 1;
++    h->spawn_state = 2;
++    return uv_translate_sys_error(rc);
++  }
++
++  const i32 pfd = (i32)syscall(SYS_pidfd_open, child, 0);
++  if (pfd < 0) {
++    const i32 e = errno;
++    kill(child, SIGKILL);
++    while (waitpid(child, NULL, 0) < 0 && errno == EINTR);
++    for (i32 i = 0; i < count; i++) if (parent_fds[i] >= 0) close(parent_fds[i]);
++    free(parent_fds);
++    h->spawn_state = 2;
++    return uv_translate_sys_error(e);
++  }
++
++  for (i32 i = 0; i < count; i++) {
++    if (parent_fds[i] >= 0 && uv_pipe_open(&pipes[i]->h.pipe, parent_fds[i]) != 0) close(parent_fds[i]);
++  }
++  free(parent_fds);
++
++  h->spawn_state = 1;
++  h->spawn_pid = child;
++  h->spawn_pidfd = pfd;
++  uv_poll_init(porf_uv_loop, &h->h.poll, pfd);
++  uv_poll_start(&h->h.poll, UV_READABLE, porf_uv_pspawn_poll_cb);
++  *pid = (i32)child;
++  return 0;
++
++fail:
++  posix_spawn_file_actions_destroy(&actions);
++  posix_spawnattr_destroy(&attr);
++  free(resolved);
++  for (i32 i = 0; i < count; i++) {
++    if (close_fds[i] >= 0) close(close_fds[i]);
++    if (parent_fds[i] >= 0) close(parent_fds[i]);
++  }
++  free(close_fds);
++  free(parent_fds);
++  h->spawn_state = 2;
++  return uv_translate_sys_error(rc);
++}
++#endif
++
+ // stdio modes: -1 a new pipe (pipes[i]), -2 ignored, -3 a new ipc pipe, -4 pipes[i]'s own fd, else that fd inherited, uid/gid -1 keep ours
+ static i32 porf_uv_spawn(porf_uv_handle *h, const char *file, char **args, char **env, const char *cwd, i32 count, const i32 *modes, porf_uv_handle **pipes, i32 detached, i32 uid, i32 gid, i32 *pid) {
++#if defined(__linux__) && defined(__GLIBC__) && defined(SYS_pidfd_open)
++  const i32 fast = porf_uv_posix_spawn(h, file, args, env, cwd, count, modes, pipes, detached, uid, gid, pid);
++  if (fast <= 0) {
++    if (fast < 0) *pid = 0;
++    return fast;
++  }
++#endif
+   uv_stdio_container_t *stdio = calloc(count, sizeof(uv_stdio_container_t));
+   for (i32 i = 0; i < count; i++) {
+     if (modes[i] == -1 || modes[i] == -3) {
+@@ -435,6 +689,15 @@ export const queueWork = (run, arg, callback) => {
+ 
+ setBackend({ poll, alive, queueWork });
+ 
++export const uvVersion = () => {
++  let out;
++  Porffor.c`{
++  const char *v = uv_version_string();
++  ${out} = porf_bstr_of(v, strlen(v));
++}`;
++  return out;
++};
++
+ export const errName = err => {
+   let out;
+   Porffor.c`${out} = porf_bstr_of(uv_err_name((i32)porf_jv_val(${err})), strlen(uv_err_name((i32)porf_jv_val(${err}))));`;
+@@ -534,7 +797,16 @@ export const setId = (handle, id) => {
+ 
+ export const processKill = (handle, signum) => {
+   let err = 0;
+-  Porffor.c`${err} = uv_process_kill(&PORF_UV_H(${handle})->h.process, (i32)porf_jv_val(${signum}));`;
++  Porffor.c`{
++  porf_uv_handle *h = PORF_UV_H(${handle});
++#if defined(__linux__) && defined(__GLIBC__)
++  if (h->spawn_state) {
++    if (h->spawn_state != 1 || h->spawn_pid <= 0) ${err} = UV_ESRCH;
++    else ${err} = kill(h->spawn_pid, (i32)porf_jv_val(${signum})) == 0 ? 0 : uv_translate_sys_error(errno);
++  } else
++#endif
++  ${err} = uv_process_kill(&h->h.process, (i32)porf_jv_val(${signum}));
++}`;
+   return err;
+ };
+ 
+@@ -654,15 +926,36 @@ export const shutdown = handle => {
+ };
+ 
+ export const close = handle => {
+-  Porffor.c`uv_close(&PORF_UV_H(${handle})->h.handle, porf_uv_close_cb);`;
++  Porffor.c`{
++  porf_uv_handle *h = PORF_UV_H(${handle});
++#if defined(__linux__) && defined(__GLIBC__)
++  if (h->spawn_state == 2) {
++    porf_uv_push(PORF_UV_CLOSE, h->id, 0, NULL, 0);
++    free(h);
++  } else
++#endif
++  uv_close(&h->h.handle, porf_uv_close_cb);
++}`;
+ };
+ 
+ export const ref = handle => {
+-  Porffor.c`uv_ref(&PORF_UV_H(${handle})->h.handle);`;
++  Porffor.c`{
++  porf_uv_handle *h = PORF_UV_H(${handle});
++#if defined(__linux__) && defined(__GLIBC__)
++  if (h->spawn_state != 2)
++#endif
++  uv_ref(&h->h.handle);
++}`;
+ };
+ 
+ export const unref = handle => {
+-  Porffor.c`uv_unref(&PORF_UV_H(${handle})->h.handle);`;
++  Porffor.c`{
++  porf_uv_handle *h = PORF_UV_H(${handle});
++#if defined(__linux__) && defined(__GLIBC__)
++  if (h->spawn_state != 2)
++#endif
++  uv_unref(&h->h.handle);
++}`;
+ };
+ 
+ export const setNoDelay = (handle, enable) => {
+diff --git a/runtime/node/process.js b/runtime/node/process.js
+index 951e25e..924ba33 100644
+--- a/runtime/node/process.js
++++ b/runtime/node/process.js
+@@ -5,7 +5,7 @@ import { onBeforeExit, onExit, nextTick, setUncaughtHandler, run, activeResource
+ import { errInvalidArgType, errInvalidArgValue, errUncaughtExceptionCaptureAlreadySet, errUnhandledRejection } from './internal/errors.js';
+ import { parseFileMode, validateFunction, validateObject } from './internal/validators.js';
+ import { writeFd, adoptBytes, errnoError, signalNumber, cStrings } from './internal/bytes.js';
+-import { startSignal, stopSignal, errName } from './internal/uv.js';
++import { startSignal, stopSignal, errName, uvVersion } from './internal/uv.js';
+ import { getcwd, setCwd, platform } from './internal/host.js';
+ import { readEnvFile } from './internal/dotenv.js';
+ 
+@@ -432,7 +432,7 @@ const process = Object.assign(new Process(), {
+   arch: nativeArch(),
+   title: 'node',
+   version: 'v26.12.0',
+-  versions: { node: '26.12.0', v8: '0.0.0', uv: '1.53.0', zlib: '1.3.1', modules: '144', napi: '10', openssl: '4.0.3' },
++  versions: { node: '26.12.0', v8: '0.0.0', uv: uvVersion(), zlib: '1.3.1', modules: '144', napi: '10', openssl: '4.0.3' },
+   release: { name: 'node' },
+   config: { target_defaults: {}, variables: {} },
+   features: {
