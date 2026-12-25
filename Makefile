@@ -75,7 +75,8 @@ porffor-latest:
 	$(MAKE) porffor-smoke
 
 porffor-smoke: porffor-regexp-check porffor-event-loop-delay-check porffor-signal-check \
-  porffor-async-return-check porffor-sqlite-check porffor-web-stream-check porffor-stdio-check
+  porffor-async-return-check porffor-sqlite-check porffor-web-stream-check porffor-stdio-check \
+  porffor-fs-watch-check
 
 host: porffor-cli
 
@@ -294,7 +295,7 @@ PORFFOR_DAEMON_TEST_FLAGS ?= --terminal-restart
 PORFFOR_TEST_SPEECH_WORKER ?= $(BUILD_DIR)/porffor/paseo-speech-worker
 PYTHON ?= python3
 
-.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check porffor-web-stream-check porffor-stdio-check porffor-signal-check
+.PHONY: porffor-parity-check porffor-cli-suite porffor-sqlite-check porffor-async-return-check porffor-web-stream-check porffor-stdio-check porffor-signal-check porffor-fs-watch-check
 porffor-web-stream-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/scripts/porffor-web-stream-check.mjs" -o "$(BUILD_DIR)/porffor/web-stream-check"
@@ -309,6 +310,11 @@ porffor-signal-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"
 	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/signal-smoke.mjs" -o "$(BUILD_DIR)/porffor/signal-smoke"
 	"$(BUILD_DIR)/porffor/signal-smoke"
+
+porffor-fs-watch-check: porffor-compiler
+	mkdir -p "$(BUILD_DIR)/porffor"
+	$(PORF) native $(PORFFOR_OPT) "$(ROOT)/native/porffor/fs-watch-smoke.mjs" -o "$(BUILD_DIR)/porffor/fs-watch-smoke"
+	"$(BUILD_DIR)/porffor/fs-watch-smoke"
 
 porffor-async-return-check: porffor-compiler
 	mkdir -p "$(BUILD_DIR)/porffor"

@@ -1,0 +1,220 @@
+diff --git a/runtime/node/internal/fs/watchers.js b/runtime/node/internal/fs/watchers.js
+index 1367347..009e135 100644
+--- a/runtime/node/internal/fs/watchers.js
++++ b/runtime/node/internal/fs/watchers.js
+@@ -1,8 +1,9 @@
+-// fs.watch and fs.watchFile, both polling stat on a timer
++// fs.watch through libuv, recursive fs.watch and fs.watchFile polling stat on a timer
+ import { EventEmitter } from '../../events.js';
+ import { basename, join, resolve } from '../../path.js';
+ import { setInterval, clearInterval } from '../../timers.js';
+ import { nextTick } from '../loop.js';
++import { startWatch, refWatch, stopWatch } from '../uv.js';
+ import { validateFunction } from '../validators.js';
+ import * as binding from './binding.js';
+ import { Stats, getOptions, getValidatedPath } from './utils.js';
+@@ -11,7 +12,7 @@ import { Stats, getOptions, getValidatedPath } from './utils.js';
+ const statKey = stats => `${stats.ino} ${stats.mode} ${stats.size} ${stats.mtimeMs} ${stats.ctimeMs}`;
+ 
+ // stats by path relative to the watched one, with what is under it when it is a directory
+-const snapshot = (path, recursive) => {
++const snapshot = path => {
+   const stats = binding.tryStat(path);
+   if (stats === undefined) return null;
+   const out = new Map([ [ '', stats ] ]);
+@@ -26,7 +27,7 @@ const snapshot = (path, recursive) => {
+       const child = binding.tryStat(join(dir, name), true);
+       if (child === undefined) continue;
+       out.set(prefix + name, child);
+-      if (recursive && child.isDirectory()) walk(join(dir, name), `${prefix}${name}/`);
++      if (child.isDirectory()) walk(join(dir, name), `${prefix}${name}/`);
+     }
+   };
+   if (stats.isDirectory()) walk(path, '');
+@@ -34,16 +35,54 @@ const snapshot = (path, recursive) => {
+ };
+ 
+ class FSWatcher extends EventEmitter {
++  #handle;
++
++  constructor(path, persistent) {
++    super();
++    const [ handle, status ] = startWatch(path, (status, name) => {
++      // queued before the watcher closed
++      if (this.#handle === null) return;
++      if (status < 0) {
++        this.close();
++        this.emit('error', Object.assign(binding.uvException(-status, 'watch', path), { filename: path }));
++        return;
++      }
++      this.emit('change', status === 1 ? 'rename' : 'change', name);
++    });
++    if (status < 0) throw Object.assign(binding.uvException(-status, 'watch', path), { filename: path });
++    this.#handle = handle;
++    if (!persistent) refWatch(handle, false);
++  }
++
++  close() {
++    if (this.#handle === null) return;
++    stopWatch(this.#handle);
++    this.#handle = null;
++    nextTick(() => this.emit('close'));
++  }
++
++  ref() {
++    if (this.#handle !== null) refWatch(this.#handle, true);
++    return this;
++  }
++
++  unref() {
++    if (this.#handle !== null) refWatch(this.#handle, false);
++    return this;
++  }
++}
++
++class RecursiveWatcher extends EventEmitter {
+   #timer;
+ 
+-  constructor(path, persistent, recursive) {
++  constructor(path, persistent) {
+     super();
+-    let prev = snapshot(path, recursive);
++    let prev = snapshot(path);
+     if (prev === null) throw Object.assign(binding.uvException(2, 'watch', path), { filename: path });
+     const isDir = prev.get('').isDirectory();
+     const name = rel => isDir ? rel : basename(path);
+     this.#timer = setInterval(() => {
+-      const curr = snapshot(path, recursive);
++      const curr = snapshot(path);
+       if (curr === null) {
+         this.emit('change', 'rename', name(''));
+         if (!isDir) return this.close();
+@@ -86,7 +125,8 @@ class FSWatcher extends EventEmitter {
+ export function watch(filename, options, listener) {
+   if (typeof options === 'function') listener = options;
+   options = getOptions(options);
+-  const watcher = new FSWatcher(String(getValidatedPath(filename)), options.persistent ?? true, !!options.recursive);
++  const path = String(getValidatedPath(filename)), persistent = options.persistent ?? true;
++  const watcher = options.recursive ? new RecursiveWatcher(path, persistent) : new FSWatcher(path, persistent);
+   if (listener) watcher.on('change', listener);
+   options.signal?.addEventListener('abort', () => watcher.close(), { once: true });
+   return watcher;
+diff --git a/runtime/node/internal/uv.js b/runtime/node/internal/uv.js
+index 3c5e974..dda0514 100644
+--- a/runtime/node/internal/uv.js
++++ b/runtime/node/internal/uv.js
+@@ -8,7 +8,7 @@ Porffor.link`static libuv`;
+ Porffor.c`
+ #include <uv.h>
+ 
+-enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_RECV, PORF_UV_SEND, PORF_UV_SIGNAL };
++enum { PORF_UV_READ = 1, PORF_UV_CONNECTION, PORF_UV_CONNECT, PORF_UV_WRITE, PORF_UV_SHUTDOWN, PORF_UV_CLOSE, PORF_UV_DNS, PORF_UV_EXIT, PORF_UV_WORK, PORF_UV_RECV, PORF_UV_SEND, PORF_UV_SIGNAL, PORF_UV_FS_EVENT };
+ 
+ typedef struct { i32 kind, id; i64 status; char *data; size_t len; } porf_uv_event;
+ static porf_uv_event *porf_uv_events;
+@@ -23,7 +23,7 @@ static void porf_uv_push(i32 kind, i32 id, i64 status, char *data, size_t len) {
+ }
+ 
+ typedef struct {
+-  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_udp_t udp; uv_signal_t signal; } h;
++  union { uv_handle_t handle; uv_stream_t stream; uv_tcp_t tcp; uv_pipe_t pipe; uv_process_t process; uv_udp_t udp; uv_signal_t signal; uv_fs_event_t fs_event; } h;
+   i32 id;
+ } porf_uv_handle;
+ 
+@@ -35,7 +35,7 @@ typedef struct { struct sockaddr_storage addr; char data[]; } porf_uv_datagram;
+ 
+ static uv_loop_t *porf_uv_loop;
+ static uv_timer_t porf_uv_wake;
+-static i32 porf_uv_signal_count;
++static i32 porf_uv_signal_count, porf_uv_watch_count;
+ static char *porf_uv_buf;
+ 
+ #define PORF_UV_ID(x) ((porf_uv_handle*)(x))->id
+@@ -91,6 +91,13 @@ static void porf_uv_signal_cb(uv_signal_t *h, int signum) {
+   porf_uv_push(PORF_UV_SIGNAL, PORF_UV_ID(h), signum, NULL, 0);
+ }
+ 
++static void porf_uv_fs_event_cb(uv_fs_event_t *h, const char *name, int events, int status) {
++  const size_t n = name ? strlen(name) : 0;
++  char *data = NULL;
++  if (n > 0) memcpy(data = malloc(n), name, n);
++  porf_uv_push(PORF_UV_FS_EVENT, PORF_UV_ID(h), status < 0 ? status : events & UV_RENAME ? 1 : 0, data, n);
++}
++
+ // ip text into s, returns the port and sets *family to 4 or 6
+ static i32 porf_uv_name(const struct sockaddr *addr, char *s, i32 *family) {
+   if (addr->sa_family == AF_INET6) {
+@@ -223,7 +230,7 @@ uv_unref((uv_handle_t*)&porf_uv_wake);`;
+ };
+ init();
+ 
+-export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, RECV = 10, SEND = 11, SIGNAL = 12;
++export const READ = 1, CONNECTION = 2, CONNECT = 3, WRITE = 4, SHUTDOWN = 5, CLOSE = 6, DNS = 7, EXIT = 8, WORK = 9, RECV = 10, SEND = 11, SIGNAL = 12, FS_EVENT = 13;
+ export const EOF = -4095;
+ export const [ ETIMEDOUT, EADDRINUSE, EBADF, EINVAL ] = (() => {
+   let timedOut = 0, inUse = 0, badFd = 0, invalid = 0;
+@@ -271,7 +278,7 @@ const dispatch = (kind, id, status, p, n) => {
+   const callback = callbacks[id], context = contexts[id];
+   let data = null, extra = n;
+   if (kind === READ && status > 0) data = adoptBytes(p, n);
+-    else if (kind === DNS) data = adoptString(p, n);
++    else if (kind === DNS || (kind === FS_EVENT && n > 0)) data = adoptString(p, n);
+     else if (kind === RECV && status >= 0) {
+       data = new Uint8Array(n);
+       extra = adoptDatagram(p, data);
+@@ -313,6 +320,44 @@ porf_uv_signal_count--;
+ uv_close(&PORF_UV_H(${handle})->h.handle, porf_uv_close_cb);`;
+ };
+ 
++// callback(status, name): status is 1 for a rename, 0 for a change, negative for an error
++export const startWatch = (path, callback) => {
++  const id = register((kind, status, name) => {
++    if (kind === FS_EVENT) callback(status, name);
++  });
++  let handle = 0, status = 0;
++  Porffor.c`{
++  porf_uv_handle *h = porf_uv_new(porf_jv_val(${id}));
++  i32 err = uv_fs_event_init(porf_uv_loop, &h->h.fs_event);
++  if (err) {
++    free(h);
++  } else {
++    char *path = porf_node_bytes(${path}, NULL);
++    err = uv_fs_event_start(&h->h.fs_event, porf_uv_fs_event_cb, path, 0);
++    free(path);
++    if (err) {
++      uv_close(&h->h.handle, porf_uv_close_cb);
++    } else {
++      porf_uv_watch_count++;
++    }
++    ${handle} = (f64)(u64)h;
++  }
++  ${status} = err;
++}`;
++  if (!handle) release(id);
++  return [ handle, status ];
++};
++
++export const refWatch = (handle, ref) => {
++  if (ref) Porffor.c`uv_ref(&PORF_UV_H(${handle})->h.handle);`;
++    else Porffor.c`uv_unref(&PORF_UV_H(${handle})->h.handle);`;
++};
++
++export const stopWatch = handle => {
++  Porffor.c`porf_uv_watch_count--;
++uv_close(&PORF_UV_H(${handle})->h.handle, porf_uv_close_cb);`;
++};
++
+ const pollEvents = () => {
+   let kind = 0, id = 0, status = 0, p = 0, n = 0;
+   for (;;) {
+@@ -335,8 +380,8 @@ const pollEvents = () => {
+ // wait for i/o, at most timeout ms (-1 forever)
+ const poll = timeout => {
+   Porffor.c`if (!uv_loop_alive(porf_uv_loop)) {
+-  if (porf_uv_signal_count > 0 && porf_jv_val(${timeout}) >= 0) {
+-    // a js timer keeps the process alive here, signals must still wake it
++  if (porf_uv_signal_count + porf_uv_watch_count > 0 && porf_jv_val(${timeout}) >= 0) {
++    // a js timer keeps the process alive here, signals and file events must still wake it
+     uv_update_time(porf_uv_loop);
+     uv_timer_start(&porf_uv_wake, porf_uv_noop, (u64)ceil(porf_jv_val(${timeout})), 0);
+     uv_ref((uv_handle_t*)&porf_uv_wake);

@@ -8,7 +8,8 @@ yourself, because LLM-written ones are closed without review. The notes below ar
 facts to write from, not text to paste. The code and reproductions were written with
 Claude Code, which has to be disclosed.
 
-Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`. Each
+Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
+`fs-watch` is stacked on `process-signals`. Each
 reproduction in `.scratch/porf-up/repro/` was compiled and run on untouched `728a70c`
 and on the branch.
 
@@ -19,6 +20,7 @@ and on the branch.
 | `regexp-source-utf16` | `regexp.js` | `true` | `false` | `true` |
 | `stdio-write-errors` | `stdio.js`, stdout closed | `EPIPE` | nothing reported | `EPIPE` |
 | `async-annotated-thenables` | `async.ts` | `ok` | `undefined` | `ok` |
+| `fs-watch` | `watch.js` | 3 ms CPU | 675 ms CPU | 1 ms CPU |
 
 Send `stream-web-adapters` first: it is a regression in the latest release and easy to
 check. A search of open and closed issues found no report of the first four.
@@ -86,6 +88,15 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
   on 2026-09-07 because the maintainer thought `6398dff6` had already fixed it, and
   asked to be told if not. This array case still fails, so refer to that comment.
 
+## `fs-watch`
+
+- Cause: `fs.watch` runs a 50 ms timer that lists the folder and stats every entry, on the
+  main thread. The reproduction watches 300 folders of 10 files for 2 s.
+- Paseo's source has 1,063 folders. Watching them for 10 s took 9.98 s of CPU, against
+  0.01 s with the fix and 0.02 s on Node.
+- Fix: a `uv_fs_event_t` per non-recursive watcher. Recursive watches still poll.
+- Not tested: macOS.
+
 ## `render`: large dispatch switch
 
 Patch 12 is a compile-time improvement, not a bug fix, and it reverses a choice the source
@@ -102,6 +113,9 @@ The time goes to `LiveRange::isLiveAtIndexes` in the register allocator. The sta
 of the relocations was not measured separately.
 
 ## Ask before sending
+
+`process.memoryUsage().rss` returns the peak instead of the current size, because it reads
+`ru_maxrss`. We have no patch for it.
 
 `node:sqlite` and `perf_hooks.monitorEventLoopDelay` are new features. Open an issue
 first. The remaining patches (`fetch` agent, GC scan bound, member-expression walk,
