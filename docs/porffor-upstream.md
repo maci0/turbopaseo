@@ -20,6 +20,7 @@ Each fix is one commit on its own branch, checked out under `.scratch/porf-up/`;
 | `stdio-write-errors` | `stdio.js`, stdout closed | `EPIPE` | nothing reported | `EPIPE` |
 | `async-annotated-thenables` | `async.ts` | `ok` | `undefined` | `ok` |
 | `fs-watch` | `watch.js` | 3 ms CPU | 675 ms CPU | 1 ms CPU |
+| `uws-detach-close` | `verify.py` (30×10 bursts, 6 modes) | — | up to 41/300 failed (`tcp/rst`) | 1800/1800 passed |
 
 Send `stream-web-adapters` first: it is a regression in the latest release and easy to
 check. A search of open and closed issues found no report of the first four.
@@ -95,6 +96,19 @@ console.log((await forward(Promise.resolve(['ok'])))[0]);
   0.01 s with the fix and 0.02 s on Node.
 - Fix: a `uv_fs_event_t` per non-recursive watcher. Recursive watches still poll.
 - Not tested: macOS.
+
+## `uws-detach-close`
+
+- Cause: in `compiler/uwebsockets/porf_uws.cpp`, `porf_uws_detach` calls `dup(orig_fd)`
+  and then `us_socket_close`, pushing `conn` to `free_conns` immediately. On Linux,
+  `dup()` keeps the open file description alive so `close(orig_fd)` leaves the zombie
+  entry in epoll while libuv defers `EPOLL_CTL_DEL`. When `accept4()` reuses `orig_fd`,
+  the old socket's event closes the new connection (`1006`/`EPIPE`/`EOF_HANDSHAKE`).
+- Fix: on `__linux__`, call `epoll_ctl(uv_backend_fd(loop), EPOLL_CTL_DEL, orig_fd, nullptr)`
+  before `us_socket_close`, and push `conn` to `free_conns` after `us_socket_close`.
+- Verified: 30×10 concurrent WS Upgrade+Ping+Close bursts across 6 TCP/Unix modes went
+  from up to 41/300 failures (`tcp/rst`) to 1800/1800 passing.
+- Not tested: macOS (`kqueue`).
 
 ## `render`: large dispatch switch
 
